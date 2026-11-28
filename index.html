@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>StudyBuddy</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <main class="app" aria-labelledby="app-title">
+      <header>
+        <p class="eyebrow">STUDYBUDDY</p>
+        <h1 id="app-title">Your next three priorities</h1>
+      </header>
+
+      <form id="task-form" class="task-form">
+        <label for="task-title">Assignment or study task</label>
+        <div class="form-row">
+          <input
+            id="task-title"
+            name="title"
+            type="text"
+            maxlength="80"
+            placeholder="Example: Finish math worksheet"
+            required
+          />
+          <input id="task-date" name="date" type="date" required />
+          <button type="submit" class="button primary">Add priority</button>
+        </div>
+        <p id="form-error" class="error" role="alert"></p>
+      </form>
+
+      <section aria-label="Active priorities">
+        <div class="section-heading">
+          <h2>Active</h2>
+          <span id="task-count" class="count"></span>
+        </div>
+        <ul id="task-list" class="task-list"></ul>
+        <p id="empty-state" class="empty-state">
+          Add up to three priorities to get started.
+        </p>
+      </section>
+
+      <div class="actions">
+        <button id="complete-button" type="button" class="button success">
+          Mark complete
+        </button>
+        <button id="tomorrow-button" type="button" class="button" disabled>
+          Move to tomorrow
+        </button>
+      </div>
+    </main>
+
+    <script src="app.js"></script>
+  </body>
+</html>
