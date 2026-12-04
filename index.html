@@ -13,6 +13,73 @@
         <h1 id="app-title">Your next three priorities</h1>
       </header>
 
+      <section class="focus-panel" aria-labelledby="focus-heading">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">STAY ON TRACK</p>
+            <h2 id="focus-heading">Focus timer</h2>
+          </div>
+          <p class="points-badge"><span id="points-total">0</span> points</p>
+        </div>
+
+        <div class="timer-settings">
+          <label>
+            What are you studying?
+            <input id="study-subject" type="text" maxlength="80" placeholder="Math" />
+          </label>
+          <label>
+            Focus time (minutes)
+            <input id="study-duration" type="number" min="1" max="180" step="1" value="60" />
+          </label>
+        </div>
+
+        <p id="timer-subject" class="timer-subject">Ready when you are</p>
+        <p id="timer-display" class="timer-display" role="timer" aria-live="off">60:00</p>
+        <p id="timer-status" class="timer-status" role="status">Set your subject and start a focus session.</p>
+
+        <div class="timer-actions">
+          <button id="timer-start" type="button" class="button primary">Start focus</button>
+          <button id="timer-reset" type="button" class="button">Reset</button>
+          <button id="break-start" type="button" class="button">Start 5-minute break</button>
+        </div>
+
+        <div class="achievements-heading">
+          <h3>Achievements</h3>
+          <span id="achievement-count" class="count"></span>
+        </div>
+        <ul id="achievement-list" class="achievement-list" aria-live="polite"></ul>
+      </section>
+
+      <section class="distraction-panel" aria-labelledby="distraction-heading">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">KEEP YOUR ATTENTION</p>
+            <h2 id="distraction-heading">Distraction list</h2>
+          </div>
+          <span id="distraction-count" class="count"></span>
+        </div>
+        <p class="distraction-description">
+          Add sites you want to avoid during study time. This list is a reminder only;
+          StudyBuddy can't block websites in other tabs or apps.
+        </p>
+        <div class="distraction-presets" aria-label="Suggested sites">
+          <button type="button" class="button preset-button" data-domain="youtube.com">+ YouTube</button>
+          <button type="button" class="button preset-button" data-domain="steampowered.com">+ Steam</button>
+        </div>
+        <form id="distraction-form" class="distraction-form">
+          <label for="distraction-domain">Add a website</label>
+          <div class="distraction-form-row">
+            <input id="distraction-domain" type="text" maxlength="253" placeholder="example.com" autocomplete="url" />
+            <button type="submit" class="button">Add site</button>
+          </div>
+          <p id="distraction-error" class="error" role="alert"></p>
+        </form>
+        <ul id="distraction-list" class="distraction-list" aria-live="polite"></ul>
+        <p id="distraction-empty" class="empty-state">
+          Your list is empty. Add YouTube, Steam, or another site to get started.
+        </p>
+      </section>
+
       <form id="task-form" class="task-form">
         <label for="task-title">Assignment or study task</label>
         <div class="form-row">

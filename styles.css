@@ -20,7 +20,7 @@ body {
 }
 
 .app {
-  width: min(760px, calc(100% - 32px));
+  width: min(820px, calc(100% - 32px));
   padding: 40px;
   border: 1px solid #dde4ef;
   border-radius: 20px;
@@ -50,6 +50,224 @@ h1 {
 h2 {
   margin: 0;
   font-size: 1.1rem;
+}
+
+.focus-panel {
+  margin-bottom: 30px;
+  padding: 24px;
+  border: 1px solid #dfe6f5;
+  border-radius: 16px;
+  background: linear-gradient(145deg, #f8faff, #f0f4ff);
+}
+
+.focus-panel .section-heading {
+  margin-bottom: 20px;
+}
+
+.focus-panel .eyebrow {
+  margin-bottom: 5px;
+}
+
+.points-badge {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 999px;
+  color: #614600;
+  background: #fff3cc;
+  font-weight: 800;
+}
+
+.timer-settings {
+  display: grid;
+  grid-template-columns: 1fr 190px;
+  gap: 12px;
+}
+
+.timer-settings label {
+  display: grid;
+  gap: 7px;
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.timer-settings input:disabled {
+  color: #69748a;
+  background: #f2f4f8;
+}
+
+.timer-subject {
+  margin: 24px 0 0;
+  color: #69748a;
+  font-weight: 700;
+  text-align: center;
+}
+
+.timer-display {
+  margin: 0;
+  color: #263d85;
+  font-size: clamp(3rem, 12vw, 5rem);
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  line-height: 1.15;
+  text-align: center;
+}
+
+.timer-status {
+  min-height: 22px;
+  margin: 8px 0 16px;
+  color: #69748a;
+  text-align: center;
+}
+
+.timer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.achievements-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-top: 28px;
+  padding-top: 20px;
+  border-top: 1px solid #dfe6f5;
+}
+
+.achievements-heading h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.achievement-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.achievement-item {
+  display: grid;
+  gap: 4px;
+  padding: 12px;
+  border: 1px solid #e1e6ef;
+  border-radius: 10px;
+  color: #69748a;
+  background: #fff;
+  font-size: 0.85rem;
+}
+
+.achievement-item strong {
+  color: #69748a;
+}
+
+.achievement-item.unlocked {
+  border-color: #e8cf76;
+  color: #614600;
+  background: #fff9e8;
+}
+
+.achievement-item.unlocked strong {
+  color: #614600;
+}
+
+.distraction-panel {
+  margin-bottom: 30px;
+  padding: 24px;
+  border: 1px solid #e1e6ef;
+  border-radius: 16px;
+  background: #fff;
+}
+
+.distraction-panel .section-heading {
+  margin-bottom: 10px;
+}
+
+.distraction-panel .eyebrow {
+  margin-bottom: 5px;
+}
+
+.distraction-description {
+  max-width: 62ch;
+  margin-bottom: 16px;
+  color: #69748a;
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.distraction-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 18px;
+}
+
+.preset-button {
+  color: #364d9c;
+  background: #f3f6ff;
+}
+
+.distraction-form label {
+  display: block;
+  margin-bottom: 7px;
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.distraction-form-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+}
+
+.distraction-list {
+  display: grid;
+  gap: 8px;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.distraction-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid #e1e6ef;
+  border-radius: 9px;
+  background: #fafbfe;
+}
+
+.distraction-domain {
+  overflow-wrap: anywhere;
+  font-weight: 700;
+}
+
+.remove-distraction {
+  flex: 0 0 auto;
+  border: 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  color: #69748a;
+  cursor: pointer;
+  background: transparent;
+  font: inherit;
+  font-size: 0.85rem;
+}
+
+.remove-distraction:hover {
+  color: #b42318;
+  background: #fff0ef;
+}
+
+.distraction-panel .empty-state {
+  margin-bottom: 0;
+  padding: 16px;
 }
 
 .task-form {
@@ -200,5 +418,23 @@ input:focus {
 
   .actions {
     flex-direction: column;
+  }
+
+  .focus-panel {
+    padding: 18px 14px;
+  }
+
+  .timer-settings,
+  .achievement-list {
+    grid-template-columns: 1fr;
+  }
+
+  .timer-actions {
+    flex-direction: column;
+  }
+
+  .distraction-form-row {
+    display: grid;
+    grid-template-columns: 1fr;
   }
 }
