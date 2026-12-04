@@ -175,6 +175,94 @@ h2 {
   color: #614600;
 }
 
+.learning-wins {
+  margin-top: 20px;
+  padding-top: 2px;
+}
+
+.learning-wins .achievements-heading {
+  margin-top: 16px;
+}
+
+.learning-description {
+  margin: 10px 0 12px;
+  color: #69748a;
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.reflection-form {
+  display: grid;
+  gap: 8px;
+  margin: 14px 0;
+  padding: 14px;
+  border: 1px solid #cdd8fa;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.reflection-form[hidden] {
+  display: none;
+}
+
+.reflection-form label {
+  font-weight: 750;
+}
+
+.reflection-form textarea {
+  width: 100%;
+  min-height: 74px;
+  resize: vertical;
+  border: 1px solid #cbd4e3;
+  border-radius: 9px;
+  padding: 10px 12px;
+  font: inherit;
+}
+
+.reflection-form textarea:focus {
+  border-color: #4968d5;
+  outline: 3px solid #dfe7ff;
+}
+
+.reflection-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.learning-list {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.learning-item {
+  padding: 12px;
+  border: 1px solid #e1e6ef;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.learning-meta {
+  margin: 0 0 6px;
+  color: #69748a;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.learning-takeaway {
+  margin: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
+
+.empty-takeaway {
+  color: #69748a;
+  font-style: italic;
+}
+
 .distraction-panel {
   margin-bottom: 30px;
   padding: 24px;
@@ -430,6 +518,10 @@ input:focus {
   }
 
   .timer-actions {
+    flex-direction: column;
+  }
+
+  .reflection-actions {
     flex-direction: column;
   }
 

@@ -5,6 +5,7 @@
   const DISTRACTION_STORAGE_KEY = "studybuddy.distractions";
   const MAX_TASKS = 3;
   const MAX_DISTRACTIONS = 30;
+  const MAX_LEARNING_WINS = 50;
   const DEFAULT_DURATION_MINUTES = 60;
   const MAX_DURATION_MINUTES = 180;
   const BREAK_DURATION_SECONDS = 5 * 60;
@@ -15,6 +16,7 @@
     { id: "five-sessions", name: "Focus Regular", description: "Complete 5 focus sessions", bonus: 15 },
     { id: "hour-of-focus", name: "Hour of Power", description: "Focus for 60 minutes in total", bonus: 20 },
     { id: "three-breaks", name: "Balance Keeper", description: "Complete 3 five-minute breaks", bonus: 10 },
+    { id: "five-takeaways", name: "Curious Mind", description: "Save 5 learning takeaways", bonus: 15 },
   ];
 
   const form = document.querySelector("#task-form");
@@ -37,6 +39,13 @@
   const pointsTotal = document.querySelector("#points-total");
   const achievementCount = document.querySelector("#achievement-count");
   const achievementList = document.querySelector("#achievement-list");
+  const reflectionForm = document.querySelector("#reflection-form");
+  const reflectionLabel = document.querySelector("#reflection-label");
+  const reflectionNote = document.querySelector("#reflection-note");
+  const reflectionSkipButton = document.querySelector("#reflection-skip");
+  const learningCount = document.querySelector("#learning-count");
+  const learningList = document.querySelector("#learning-list");
+  const learningEmpty = document.querySelector("#learning-empty");
   const distractionForm = document.querySelector("#distraction-form");
   const distractionDomainInput = document.querySelector("#distraction-domain");
   const distractionError = document.querySelector("#distraction-error");
@@ -124,6 +133,49 @@
     formError.textContent = "";
     saveTasks();
     render();
+  });
+
+  reflectionForm.addEventListener("submit", function (event) {
+    event.preventDefault();
+    const note = reflectionNote.value.trim();
+    const session = findPendingSession();
+    if (!session) return;
+    if (!note) {
+      reflectionNote.setCustomValidity("Write a short takeaway before saving.");
+      reflectionNote.reportValidity();
+      return;
+    }
+
+    session.takeaway = note;
+    progress.takeawaysSaved += 1;
+    progress.pendingSessionId = null;
+    const unlockedAchievements = unlockAchievements();
+    saveProgress();
+    reflectionNote.value = "";
+    renderLearningWins();
+    timerStatus.textContent = "Learning win saved for " + session.subject + ".";
+    if (unlockedAchievements.length) {
+      timerStatus.textContent += " Achievement unlocked: " +
+        unlockedAchievements.map(function (achievement) { return achievement.name; }).join(", ") +
+        " (+" + unlockedAchievements.reduce(function (total, achievement) {
+          return total + achievement.bonus;
+        }, 0) + " bonus points).";
+    }
+    renderProgress();
+  });
+
+  reflectionNote.addEventListener("input", function () {
+    reflectionNote.setCustomValidity("");
+  });
+
+  reflectionSkipButton.addEventListener("click", function () {
+    const session = findPendingSession();
+    if (!session) return;
+    session.takeaway = "";
+    progress.pendingSessionId = null;
+    saveProgress();
+    renderLearningWins();
+    timerStatus.textContent = "Session saved. You can add a takeaway next time.";
   });
 
   distractionForm.addEventListener("submit", function (event) {
@@ -257,6 +309,7 @@
     tomorrowButton.disabled = !selectedId;
     renderTimer();
     renderProgress();
+    renderLearningWins();
   }
 
   function getDurationMinutes() {
@@ -318,6 +371,16 @@
       progress.completedSessions += 1;
       progress.focusMinutes += timer.focusDurationMinutes || getDurationMinutes();
       progress.points += FOCUS_POINTS;
+      const session = {
+        id: String(Date.now()),
+        subject: timer.subject || subjectInput.value.trim() || "Study session",
+        minutes: timer.focusDurationMinutes || getDurationMinutes(),
+        completedAt: new Date().toISOString(),
+        takeaway: null,
+      };
+      progress.sessions.unshift(session);
+      progress.sessions = progress.sessions.slice(0, MAX_LEARNING_WINS);
+      progress.pendingSessionId = session.id;
       unlockedAchievements = unlockAchievements();
       timer = {
         mode: "focus",
@@ -355,6 +418,7 @@
     saveTimer();
     renderTimer();
     renderProgress();
+    renderLearningWins();
   }
 
   function unlockAchievements() {
@@ -368,7 +432,11 @@
           ? progress.completedSessions >= 5
           : achievement.id === "hour-of-focus"
             ? progress.focusMinutes >= 60
-            : progress.completedBreaks >= 3;
+            : achievement.id === "three-breaks"
+              ? progress.completedBreaks >= 3
+              : achievement.id === "five-takeaways"
+                ? progress.takeawaysSaved >= 5
+                : false;
       if (!earned) return;
 
       progress.achievements.push(achievement.id);
@@ -430,6 +498,48 @@
       item.append(name, description);
       achievementList.append(item);
     });
+  }
+
+  function findPendingSession() {
+    return progress.sessions.find(function (session) {
+      return session.id === progress.pendingSessionId && session.takeaway === null;
+    }) || null;
+  }
+
+  function renderLearningWins() {
+    const pending = findPendingSession();
+    reflectionForm.hidden = !pending;
+    if (pending) {
+      reflectionLabel.textContent = "What did you figure out in " + pending.subject + "?";
+    }
+
+    learningCount.textContent = progress.takeawaysSaved + " saved";
+    learningList.replaceChildren();
+    progress.sessions.slice(0, 5).forEach(function (session) {
+      const item = document.createElement("li");
+      item.className = "learning-item";
+
+      const details = document.createElement("p");
+      details.className = "learning-meta";
+      details.textContent = session.subject + " | " + session.minutes + " min | " + formatSessionDate(session.completedAt);
+
+      const takeaway = document.createElement("p");
+      takeaway.className = session.takeaway ? "learning-takeaway" : "learning-takeaway empty-takeaway";
+      takeaway.textContent = session.takeaway || "Session complete. No takeaway added.";
+      item.append(details, takeaway);
+      learningList.append(item);
+    });
+
+    learningEmpty.hidden = progress.sessions.length !== 0;
+  }
+
+  function formatSessionDate(value) {
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return "Recent";
+    return new Intl.DateTimeFormat(undefined, {
+      month: "short",
+      day: "numeric",
+    }).format(date);
   }
 
   function addDistraction(value) {
@@ -528,22 +638,44 @@
       completedSessions: 0,
       focusMinutes: 0,
       completedBreaks: 0,
+      takeawaysSaved: 0,
+      sessions: [],
+      pendingSessionId: null,
       achievements: [],
     };
     try {
       const saved = JSON.parse(localStorage.getItem(PROGRESS_STORAGE_KEY));
       if (!saved || typeof saved !== "object") return emptyProgress;
-      return {
+      const loadedProgress = {
         points: Number.isFinite(saved.points) && saved.points >= 0 ? saved.points : 0,
         completedSessions: Number.isFinite(saved.completedSessions) ? saved.completedSessions : 0,
         focusMinutes: Number.isFinite(saved.focusMinutes) ? saved.focusMinutes : 0,
         completedBreaks: Number.isFinite(saved.completedBreaks) ? saved.completedBreaks : 0,
+        takeawaysSaved: Number.isFinite(saved.takeawaysSaved) && saved.takeawaysSaved >= 0
+          ? saved.takeawaysSaved
+          : 0,
+        sessions: Array.isArray(saved.sessions)
+          ? saved.sessions.filter(function (session) {
+              return session && typeof session.id === "string" &&
+                typeof session.subject === "string" &&
+                Number.isFinite(session.minutes) &&
+                typeof session.completedAt === "string" &&
+                (typeof session.takeaway === "string" || session.takeaway === null);
+            }).slice(0, MAX_LEARNING_WINS)
+          : [],
+        pendingSessionId: typeof saved.pendingSessionId === "string" ? saved.pendingSessionId : null,
         achievements: Array.isArray(saved.achievements)
           ? saved.achievements.filter(function (id) {
               return ACHIEVEMENTS.some(function (achievement) { return achievement.id === id; });
             })
           : [],
       };
+      if (!loadedProgress.sessions.some(function (session) {
+        return session.id === loadedProgress.pendingSessionId && session.takeaway === null;
+      })) {
+        loadedProgress.pendingSessionId = null;
+      }
+      return loadedProgress;
     } catch (error) {
       return emptyProgress;
     }

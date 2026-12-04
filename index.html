@@ -48,6 +48,34 @@
           <span id="achievement-count" class="count"></span>
         </div>
         <ul id="achievement-list" class="achievement-list" aria-live="polite"></ul>
+
+        <section class="learning-wins" aria-labelledby="learning-heading">
+          <div class="achievements-heading">
+            <h3 id="learning-heading">Learning wins</h3>
+            <span id="learning-count" class="count"></span>
+          </div>
+          <p class="learning-description">
+            Capture one thing you learned after a focus session. Each note stays with its subject, date, and study time.
+          </p>
+          <form id="reflection-form" class="reflection-form" hidden>
+            <label id="reflection-label" for="reflection-note">What did you figure out?</label>
+            <textarea
+              id="reflection-note"
+              maxlength="240"
+              rows="2"
+              placeholder="A quick takeaway to remember..."
+              required
+            ></textarea>
+            <div class="reflection-actions">
+              <button type="submit" class="button primary">Save learning win</button>
+              <button id="reflection-skip" type="button" class="button">Skip</button>
+            </div>
+          </form>
+          <ul id="learning-list" class="learning-list" aria-live="polite"></ul>
+          <p id="learning-empty" class="empty-state">
+            Finish a focus session to start your learning journal.
+          </p>
+        </section>
       </section>
 
       <section class="distraction-panel" aria-labelledby="distraction-heading">

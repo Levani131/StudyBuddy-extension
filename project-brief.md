@@ -2,15 +2,15 @@
 
 User and problem: High-school students have scattered assignments and often miss a simple next step. A StudyBuddy extension should give a student one clear, prioritized task in VS Code or a study workspace without requiring a full planning setup.
 
-What already works / what is unknown: The browser-based StudyBuddy prototype supports a three-priority task list, an adjustable focus timer with a five-minute break, local points and achievements, and a customizable distraction list. The list is a reminder only and does not block sites outside the page. We do not know whether students would use it during study time or prefer a phone calendar.
+What already works / what is unknown: The browser-based StudyBuddy prototype supports a three-priority task list, an adjustable focus timer with a five-minute break, local points and achievements, a customizable distraction list, and a learning journal that attaches student takeaways to completed focus sessions. The distraction list is a reminder only and does not block sites outside the page. We do not know whether students would use it during study time or prefer a phone calendar.
 
 Assumption and how to check it: Assumption: students will complete a task faster when it is limited to three visible priorities. Check this with five willing students using a 10-minute paper or clickable prototype, recording whether they choose and finish one priority within the allotted time.
 
-MVP journey: Open StudyBuddy → enter up to three assignment priorities → set a subject and focus duration → add distracting sites to a personal reminder list → complete a focus session or take a five-minute break → earn points and achievements.
+MVP journey: Open StudyBuddy → enter up to three assignment priorities → set a subject and focus duration → add distracting sites to a personal reminder list → complete a focus session → capture a learning takeaway → earn points and achievements.
 
-Success check: In a 15-minute test, at least 4 of 5 participants can set a study subject and timer, start a focus session, take a five-minute break, and manage a priority without assistance. Verify that completed focus sessions and breaks award points and achievements once, and that progress remains after reopening StudyBuddy.
+Success check: In a 15-minute test, at least 4 of 5 participants can set a study subject and timer, complete a focus session, save a learning takeaway, take a five-minute break, and manage a priority without assistance. Verify that completed focus sessions and breaks award points and achievements once, and that progress remains after reopening StudyBuddy.
 
-Constraints and out of scope: MVP remains local-only, supports only English text, uses no account or network service, and is limited to a few tasks. Timer progress, rewards, and the reminder-only distraction list are stored locally. Blocking websites in other browser tabs or apps requires a browser extension and is out of scope. Deferring: calendar syncing, collaboration, analytics, and rich project features.
+Constraints and out of scope: MVP remains local-only, supports only English text, uses no account or network service, and is limited to a few tasks and the 50 most recent focus-session records. Timer progress, rewards, learning takeaways, and the reminder-only distraction list are stored locally. Blocking websites in other browser tabs or apps requires a browser extension and is out of scope. Deferring: calendar syncing, collaboration, analytics, and rich project features.
 
 Prioritized tasks and rough estimates:
 1. Create the smallest task-entry and task-list UI with local persistence. (45-60 min)
