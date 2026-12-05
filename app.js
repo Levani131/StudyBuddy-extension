@@ -7,6 +7,7 @@
   const MAX_DISTRACTIONS = 30;
   const COMPLETED_TASKS_PER_PAGE = 2;
   const DISTRACTIONS_PER_PAGE = 4;
+  const ALLOWLIST_PER_PAGE = 2;
   const SITE_SUGGESTIONS = [
     { id: "youtube", domains: ["youtube.com", "youtu.be"] },
     { id: "netflix", domains: ["netflix.com"] },
@@ -93,6 +94,19 @@
   const distractionPrevious = document.querySelector("#distraction-previous");
   const distractionNext = document.querySelector("#distraction-next");
   const distractionPageLabel = document.querySelector("#distraction-page");
+  const blockAllToggle = document.querySelector("#block-all-toggle");
+  const distractionManagement = document.querySelector("#distraction-management");
+  const allowlistManagement = document.querySelector("#allowlist-management");
+  const allowlistForm = document.querySelector("#allowlist-form");
+  const allowedDomainInput = document.querySelector("#allowed-domain");
+  const allowlistError = document.querySelector("#allowlist-error");
+  const allowlistList = document.querySelector("#allowlist-list");
+  const allowlistEmpty = document.querySelector("#allowlist-empty");
+  const allowlistPagination = document.querySelector("#allowlist-pagination");
+  const allowlistPrevious = document.querySelector("#allowlist-previous");
+  const allowlistNext = document.querySelector("#allowlist-next");
+  const allowlistPageLabel = document.querySelector("#allowlist-page");
+  const blockingDescription = document.querySelector("#blocking-description");
   migrationPanel.hidden = !hasBackgroundTimer;
 
   let taskState;
@@ -109,15 +123,18 @@
   let timer = loadTimer();
   let distractionStorageError = false;
   let distractions = loadDistractions();
+  let allowedDomains = [];
+  let blockAllEnabled = false;
   let selectedId = null;
   let ticker = null;
   let backgroundTimerReady = !hasBackgroundTimer;
   let backgroundMigrationPending = hasBackgroundTimer;
   let backgroundStateLoaded = false;
   let settingsSaveTimeout = null;
-  let distractionUpdatePending = false;
+  let siteUpdatePending = false;
   let completedPage = 0;
   let distractionPage = 0;
+  let allowlistPage = 0;
   let learningPage = 0;
   let lastPendingSessionId = null;
 
@@ -344,7 +361,7 @@
   });
 
   distractionSuggestion.addEventListener("change", function () {
-    addSuggestionButton.disabled = !distractionSuggestion.value || distractionUpdatePending;
+    addSuggestionButton.disabled = !distractionSuggestion.value || siteUpdatePending;
   });
 
   addSuggestionButton.addEventListener("click", function () {
@@ -353,12 +370,41 @@
 
   distractionList.addEventListener("click", function (event) {
     const button = event.target.closest("button[data-domain]");
-    if (!button || distractionUpdatePending) return;
+    if (!button || siteUpdatePending) return;
     const next = distractions.filter(function (domain) {
       return domain !== button.dataset.domain;
     });
     distractionError.textContent = "";
     commitDistractions(next);
+  });
+
+  blockAllToggle.addEventListener("click", function () {
+    setBlockAllEnabled(!blockAllEnabled);
+  });
+
+  allowlistForm.addEventListener("submit", function (event) {
+    event.preventDefault();
+    addAllowedDomain(allowedDomainInput.value);
+  });
+
+  allowlistList.addEventListener("click", function (event) {
+    const button = event.target.closest("button[data-domain]");
+    if (!button || siteUpdatePending) return;
+    const next = allowedDomains.filter(function (domain) {
+      return domain !== button.dataset.domain;
+    });
+    allowlistError.textContent = "";
+    commitAllowedDomains(next);
+  });
+
+  allowlistPrevious.addEventListener("click", function () {
+    allowlistPage -= 1;
+    renderAllowedDomains();
+  });
+
+  allowlistNext.addEventListener("click", function () {
+    allowlistPage += 1;
+    renderAllowedDomains();
   });
 
   durationInput.addEventListener("change", function () {
@@ -736,7 +782,10 @@
   }
 
   function applyBackgroundTimerState(state, action) {
-    if (!state || !state.timer || !state.progress) {
+    if (!state || !state.timer || !state.progress ||
+      !Array.isArray(state.blockedDomains) ||
+      !Array.isArray(state.allowedDomains) ||
+      typeof state.blockAllEnabled !== "boolean") {
       timerStatus.textContent = "The persistent timer returned an invalid state.";
       blockingError.textContent = "The extension returned an invalid site-blocking state.";
       return;
@@ -751,25 +800,28 @@
       !state.timer.isRunning;
     timer = state.timer;
     progress = state.progress;
+    distractions = state.blockedDomains.slice();
+    allowedDomains = state.allowedDomains.slice();
+    blockAllEnabled = state.blockAllEnabled;
     backgroundTimerReady = true;
     blockingError.textContent = "";
-    if (Array.isArray(state.blockedDomains)) {
-      distractionStorageError = false;
-      distractionError.textContent = "";
-      distractions = state.blockedDomains.slice();
-      try {
-        const serialized = JSON.stringify(distractions);
-        if (localStorage.getItem(DISTRACTION_STORAGE_KEY) !== serialized) {
-          localStorage.setItem(DISTRACTION_STORAGE_KEY, serialized);
-        }
-      } catch (error) {
-        blockingError.textContent = "The extension saved the site list, but this page could not cache it: " + error.message;
+    distractionStorageError = false;
+    distractionError.textContent = "";
+    allowlistError.textContent = "";
+    try {
+      const serializedDistractions = JSON.stringify(distractions);
+      if (localStorage.getItem(DISTRACTION_STORAGE_KEY) !== serializedDistractions) {
+        localStorage.setItem(DISTRACTION_STORAGE_KEY, serializedDistractions);
       }
-      renderDistractions();
+    } catch (error) {
+      blockingError.textContent = "The extension saved the site list, but this page could not cache it: " + error.message;
     }
     backgroundMigrationPending = state.migrationPending === true;
     backgroundStateLoaded = true;
     migrationPanel.hidden = state.migrationPending !== true;
+    renderDistractions();
+    renderAllowedDomains();
+    renderSiteMode();
     if (timer.focusDurationMinutes) durationInput.value = String(timer.focusDurationMinutes);
     subjectInput.value = timer.subject || "";
     renderTimer();
@@ -1007,7 +1059,7 @@
   }
 
   function addDistraction(value) {
-    if (distractionUpdatePending) return;
+    if (siteUpdatePending) return;
     distractionError.textContent = "";
     const domain = normalizeDomain(value);
     if (!domain) {
@@ -1030,6 +1082,7 @@
   }
 
   function addSuggestedDistraction(id) {
+    if (siteUpdatePending) return;
     const suggestion = SITE_SUGGESTIONS.find(function (item) { return item.id === id; });
     if (!suggestion) {
       distractionError.textContent = "Choose one of the suggested sites first.";
@@ -1052,6 +1105,29 @@
     commitDistractions(distractions.concat(additions));
   }
 
+  function addAllowedDomain(value) {
+    if (siteUpdatePending) return;
+    allowlistError.textContent = "";
+    const domain = normalizeDomain(value);
+    if (!domain) {
+      allowlistError.textContent = "Enter a valid website domain, such as school.example.edu.";
+      allowedDomainInput.focus();
+      return;
+    }
+    if (allowedDomains.indexOf(domain) !== -1) {
+      allowlistError.textContent = domain + " is already allowed.";
+      allowedDomainInput.focus();
+      return;
+    }
+    if (allowedDomains.length >= MAX_DISTRACTIONS) {
+      allowlistError.textContent = "Your allowlist is full. Remove a domain before adding another.";
+      return;
+    }
+
+    allowlistPage = Math.floor(allowedDomains.length / ALLOWLIST_PER_PAGE);
+    commitAllowedDomains(allowedDomains.concat(domain));
+  }
+
   function normalizeDomain(value) {
     return StudyBuddyDomainUtils.normalizeDomain(value);
   }
@@ -1062,11 +1138,11 @@
       return;
     }
     if (hasBackgroundTimer) {
-      distractionUpdatePending = true;
-      setDistractionControlsDisabled(true);
+      siteUpdatePending = true;
+      setSiteControlsDisabled(true);
       requestBackgroundTimer("UPDATE_BLOCKING_DOMAINS", { domains: next }).then(function (state) {
-        distractionUpdatePending = false;
-        setDistractionControlsDisabled(false);
+        siteUpdatePending = false;
+        setSiteControlsDisabled(false);
         if (!state) return;
         distractionError.textContent = "";
         distractionDomainInput.value = "";
@@ -1091,18 +1167,90 @@
       distractions = previous;
       distractionError.textContent = "The site list could not be saved: " + error.message;
     }
+
     renderDistractions();
+    renderSiteMode();
     renderBlockingStatus();
   }
 
-  function setDistractionControlsDisabled(disabled) {
+  function commitAllowedDomains(next) {
+    if (siteUpdatePending) return;
+    if (!hasBackgroundTimer) {
+      allowlistError.textContent = "Install the extension to manage sites allowed during focus.";
+      return;
+    }
+    if (!backgroundTimerReady) {
+      allowlistError.textContent = "Wait for the extension to load its saved allowlist before editing.";
+      return;
+    }
+    siteUpdatePending = true;
+    setSiteControlsDisabled(true);
+    requestBackgroundTimer("UPDATE_ALLOWED_DOMAINS", { domains: next }).then(function (state) {
+      siteUpdatePending = false;
+      setSiteControlsDisabled(false);
+      if (!state) return;
+      allowlistError.textContent = "";
+      allowedDomainInput.value = "";
+    });
+  }
+
+  function setBlockAllEnabled(enabled) {
+    if (siteUpdatePending) return;
+    if (!hasBackgroundTimer) {
+      blockingError.textContent = "Install the extension to block all websites.";
+      return;
+    }
+    if (!backgroundTimerReady) {
+      blockingError.textContent = "Wait for the extension to load before changing block-all mode.";
+      return;
+    }
+    if (backgroundMigrationPending) {
+      blockingError.textContent = "Finish the one-time setup on the Focus tab before changing block-all mode.";
+      return;
+    }
+
+    siteUpdatePending = true;
+    setSiteControlsDisabled(true);
+    requestBackgroundTimer("SET_BLOCK_ALL", { enabled: enabled }).then(function (state) {
+      siteUpdatePending = false;
+      setSiteControlsDisabled(false);
+      if (!state) return;
+      renderSiteMode();
+      renderBlockingStatus();
+    });
+  }
+
+  function setSiteControlsDisabled(disabled) {
     distractionDomainInput.disabled = disabled;
     distractionForm.querySelector("button[type='submit']").disabled = disabled;
     distractionSuggestion.disabled = disabled;
     addSuggestionButton.disabled = disabled || !distractionSuggestion.value;
+    allowedDomainInput.disabled = disabled;
+    allowlistForm.querySelector("button[type='submit']").disabled = disabled;
+    blockAllToggle.disabled = disabled || !hasBackgroundTimer || !backgroundTimerReady || backgroundMigrationPending;
     distractionList.querySelectorAll("button[data-domain]").forEach(function (button) {
       button.disabled = disabled;
     });
+    allowlistList.querySelectorAll("button[data-domain]").forEach(function (button) {
+      button.disabled = disabled;
+    });
+  }
+
+  function renderSiteMode() {
+    distractionManagement.hidden = blockAllEnabled;
+    allowlistManagement.hidden = !blockAllEnabled;
+    blockAllToggle.textContent = blockAllEnabled
+      ? "Turn off block-all mode"
+      : "Block all websites during focus";
+    blockAllToggle.setAttribute("aria-pressed", blockAllEnabled ? "true" : "false");
+    blockAllToggle.disabled = !hasBackgroundTimer || !backgroundTimerReady ||
+      backgroundMigrationPending || siteUpdatePending;
+    blockingDescription.textContent = blockAllEnabled
+      ? "All HTTP/HTTPS websites are blocked during focus; allowed domains and their subdomains are exceptions."
+      : "Selected domains and subdomains are blocked only during active focus. Suggestions are optional; remove a site to allow it.";
+    distractionCount.textContent = blockAllEnabled
+      ? allowedDomains.length + " / " + MAX_DISTRACTIONS + " allowed"
+      : distractions.length + " / " + MAX_DISTRACTIONS + " blocked";
   }
 
   function renderBlockingStatus() {
@@ -1119,10 +1267,17 @@
       return;
     }
     if (timer.mode === "focus" && timer.isRunning) {
-      blockingStatus.textContent = distractions.length
-        ? "Blocking " + distractions.length + " selected domain" + (distractions.length === 1 ? "" : "s") +
-          " and their subdomains during focus."
-        : "Focus is running; no sites are selected to block.";
+      if (blockAllEnabled) {
+        blockingStatus.textContent = allowedDomains.length
+          ? "Blocking all websites during focus; " + allowedDomains.length +
+            " allowed domain" + (allowedDomains.length === 1 ? " is" : "s are") + " exempt."
+          : "Blocking all websites during focus with no exceptions.";
+      } else {
+        blockingStatus.textContent = distractions.length
+          ? "Blocking " + distractions.length + " selected domain" + (distractions.length === 1 ? "" : "s") +
+            " and their subdomains during focus."
+          : "Focus is running; no sites are selected to block.";
+      }
       return;
     }
     if (timer.mode === "break") {
@@ -1133,7 +1288,9 @@
       blockingStatus.textContent = "Sites are allowed while focus is paused.";
       return;
     }
-    blockingStatus.textContent = "Sites are allowed. Blocking starts when focus is running.";
+    blockingStatus.textContent = blockAllEnabled
+      ? "All websites are allowed until a focus session starts."
+      : "Sites are allowed. Blocking starts when focus is running.";
   }
 
   function renderDistractions() {
@@ -1161,7 +1318,7 @@
       distractionList.append(item);
     });
 
-    distractionCount.textContent = distractions.length + " / " + MAX_DISTRACTIONS + " sites";
+    distractionCount.textContent = distractions.length + " / " + MAX_DISTRACTIONS + " blocked";
     distractionEmpty.hidden = distractions.length !== 0;
     updatePagination(
       distractionPagination,
@@ -1180,7 +1337,44 @@
     });
     if (distractionSuggestion.selectedOptions.length &&
       distractionSuggestion.selectedOptions[0].disabled) distractionSuggestion.value = "";
-    addSuggestionButton.disabled = distractionUpdatePending || !distractionSuggestion.value;
+    addSuggestionButton.disabled = siteUpdatePending || !distractionSuggestion.value;
+  }
+
+  function renderAllowedDomains() {
+    allowlistList.replaceChildren();
+
+    const pageCount = Math.max(1, Math.ceil(allowedDomains.length / ALLOWLIST_PER_PAGE));
+    allowlistPage = Math.max(0, Math.min(allowlistPage, pageCount - 1));
+    const firstIndex = allowlistPage * ALLOWLIST_PER_PAGE;
+    allowedDomains.slice(firstIndex, firstIndex + ALLOWLIST_PER_PAGE).forEach(function (domain) {
+      const item = document.createElement("li");
+      item.className = "distraction-item";
+
+      const site = document.createElement("span");
+      site.className = "distraction-domain";
+      site.textContent = domain;
+
+      const removeButton = document.createElement("button");
+      removeButton.type = "button";
+      removeButton.className = "remove-distraction";
+      removeButton.dataset.domain = domain;
+      removeButton.textContent = "Remove";
+      removeButton.setAttribute("aria-label", "Remove " + domain + " from the allowlist");
+
+      item.append(site, removeButton);
+      allowlistList.append(item);
+    });
+
+    allowlistEmpty.hidden = allowedDomains.length !== 0;
+    updatePagination(
+      allowlistPagination,
+      allowlistPrevious,
+      allowlistNext,
+      allowlistPageLabel,
+      allowlistPage,
+      pageCount
+    );
+    if (blockAllEnabled) renderSiteMode();
   }
 
   function loadTaskState() {
@@ -1390,6 +1584,8 @@
   if (timer.subject) subjectInput.value = timer.subject;
   showView("focus");
   renderDistractions();
+  renderAllowedDomains();
+  renderSiteMode();
   renderBlockingStatus();
   if (hasBackgroundTimer) {
     render();

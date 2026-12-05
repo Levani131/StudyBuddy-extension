@@ -108,47 +108,68 @@
           </div>
           <span id="distraction-count" class="count"></span>
         </div>
-        <p class="distraction-description">Selected domains and subdomains are blocked only during active focus. Suggestions are optional; remove a site to allow it.</p>
+        <button id="block-all-toggle" type="button" class="button" aria-pressed="false" disabled>Block all websites during focus</button>
+        <p id="blocking-description" class="distraction-description">Selected domains and subdomains are blocked only during active focus. Suggestions are optional; remove a site to allow it.</p>
         <p id="blocking-status" class="blocking-status" role="status" aria-live="polite"></p>
         <p id="blocking-error" class="error blocking-error" role="alert"></p>
-        <div class="distraction-presets" aria-label="Suggested sites">
-          <select id="distraction-suggestion" aria-label="Optional suggested sites">
-            <option value="">Optional suggestions...</option>
-            <optgroup label="Video and streaming">
-              <option value="youtube">YouTube</option>
-              <option value="netflix">Netflix</option>
-              <option value="twitch">Twitch</option>
-            </optgroup>
-            <optgroup label="Social and communities">
-              <option value="tiktok">TikTok</option>
-              <option value="instagram">Instagram</option>
-              <option value="facebook">Facebook</option>
-              <option value="x">X (Twitter)</option>
-              <option value="reddit">Reddit</option>
-              <option value="discord">Discord</option>
-            </optgroup>
-            <optgroup label="Games and music">
-              <option value="steam">Steam Store and Community</option>
-              <option value="roblox">Roblox</option>
-              <option value="spotify">Spotify</option>
-            </optgroup>
-          </select>
-          <button id="add-suggestion" type="button" class="button" disabled>Add</button>
-        </div>
-        <form id="distraction-form" class="distraction-form">
-          <label for="distraction-domain">Add a website</label>
-          <div class="distraction-form-row">
-            <input id="distraction-domain" type="text" maxlength="253" placeholder="example.com" autocomplete="url" />
-            <button type="submit" class="button">Add site</button>
+        <div id="distraction-management">
+          <div class="distraction-presets" aria-label="Suggested sites">
+            <select id="distraction-suggestion" aria-label="Optional suggested sites">
+              <option value="">Optional suggestions...</option>
+              <optgroup label="Video and streaming">
+                <option value="youtube">YouTube</option>
+                <option value="netflix">Netflix</option>
+                <option value="twitch">Twitch</option>
+              </optgroup>
+              <optgroup label="Social and communities">
+                <option value="tiktok">TikTok</option>
+                <option value="instagram">Instagram</option>
+                <option value="facebook">Facebook</option>
+                <option value="x">X (Twitter)</option>
+                <option value="reddit">Reddit</option>
+                <option value="discord">Discord</option>
+              </optgroup>
+              <optgroup label="Games and music">
+                <option value="steam">Steam Store and Community</option>
+                <option value="roblox">Roblox</option>
+                <option value="spotify">Spotify</option>
+              </optgroup>
+            </select>
+            <button id="add-suggestion" type="button" class="button" disabled>Add</button>
           </div>
-          <p id="distraction-error" class="error" role="alert"></p>
-        </form>
-        <ul id="distraction-list" class="distraction-list" aria-live="polite"></ul>
-        <p id="distraction-empty" class="empty-state">Your list is empty. Add a site to get started.</p>
-        <div id="distraction-pagination" class="pagination" hidden>
-          <button id="distraction-previous" type="button" class="button">Previous</button>
-          <span id="distraction-page" class="page-count"></span>
-          <button id="distraction-next" type="button" class="button">Next</button>
+          <form id="distraction-form" class="distraction-form">
+            <label for="distraction-domain">Add a website to block</label>
+            <div class="distraction-form-row">
+              <input id="distraction-domain" type="text" maxlength="253" placeholder="example.com" autocomplete="url" />
+              <button type="submit" class="button">Add site</button>
+            </div>
+            <p id="distraction-error" class="error" role="alert"></p>
+          </form>
+          <ul id="distraction-list" class="distraction-list" aria-live="polite"></ul>
+          <p id="distraction-empty" class="empty-state">Your list is empty. Add a site to get started.</p>
+          <div id="distraction-pagination" class="pagination" hidden>
+            <button id="distraction-previous" type="button" class="button">Previous</button>
+            <span id="distraction-page" class="page-count"></span>
+            <button id="distraction-next" type="button" class="button">Next</button>
+          </div>
+        </div>
+        <div id="allowlist-management" hidden>
+          <p class="distraction-description">These domains and their subdomains stay available while all other websites are blocked during focus.</p>
+          <form id="allowlist-form" class="distraction-form">
+            <label for="allowed-domain">Allow a website during focus</label>
+            <div class="distraction-form-row">
+              <input id="allowed-domain" type="text" maxlength="253" placeholder="school.example.edu" autocomplete="url" />
+              <button type="submit" class="button">Allow site</button>
+            </div>
+            <p id="allowlist-error" class="error" role="alert"></p>
+          </form>
+          <ul id="allowlist-list" class="distraction-list" aria-live="polite"></ul>
+          <p id="allowlist-empty" class="empty-state">No sites are allowed yet.</p>
+          <div id="allowlist-pagination" class="pagination" hidden>
+            <button id="allowlist-previous" type="button" class="button">Previous</button>
+            <span id="allowlist-page" class="page-count"></span>
+            <button id="allowlist-next" type="button" class="button">Next</button>
+          </div>
         </div>
       </section>
 

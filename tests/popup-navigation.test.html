@@ -115,6 +115,9 @@
               doc().querySelector("#view-tasks").getBoundingClientRect().bottom);
 
           setTab("sites");
+          assert("Standalone mode does not imply website-blocking capability",
+            doc().querySelector("#block-all-toggle").disabled &&
+            doc().querySelector("#allowlist-management").hidden);
           assert("Sites paginate without dropping saved domains",
             doc().querySelectorAll("#distraction-list .distraction-item").length === 4 &&
             doc().querySelector("#distraction-page").textContent === "1 / 3");
@@ -151,6 +154,31 @@
             doc().querySelector("#distraction-pagination").getBoundingClientRect().bottom <=
               doc().querySelector("#view-sites").getBoundingClientRect().bottom);
           assert("The Sites view fits without document scrolling", hasNoWindowScroll());
+          doc().querySelector("#distraction-management").hidden = true;
+          doc().querySelector("#allowlist-management").hidden = false;
+          const allowlistList = doc().querySelector("#allowlist-list");
+          for (let index = 0; index < 2; index += 1) {
+            const item = doc().createElement("li");
+            item.className = "distraction-item";
+            const domain = doc().createElement("span");
+            domain.className = "distraction-domain";
+            domain.textContent = "allowed-" + index + ".school.example.edu";
+            const remove = doc().createElement("button");
+            remove.type = "button";
+            remove.className = "remove-distraction";
+            remove.textContent = "Remove";
+            item.append(domain, remove);
+            allowlistList.append(item);
+          }
+          doc().querySelector("#allowlist-empty").hidden = true;
+          doc().querySelector("#allowlist-pagination").hidden = false;
+          doc().querySelector("#allowlist-page").textContent = "1 / 5";
+          assert("A full page of allowed-site exceptions fits without clipping or scrolling",
+            doc().querySelector("#allowlist-pagination").getBoundingClientRect().bottom <=
+              doc().querySelector("#view-sites").getBoundingClientRect().bottom &&
+            hasNoWindowScroll());
+          doc().querySelector("#distraction-management").hidden = false;
+          doc().querySelector("#allowlist-management").hidden = true;
 
           setTab("progress");
           assert("Learning wins paginate while preserving the full history",

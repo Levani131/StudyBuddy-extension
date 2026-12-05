@@ -367,6 +367,12 @@ details[open] > summary::after {
   margin-bottom: 10px;
 }
 
+.sites-view > #block-all-toggle {
+  width: 100%;
+  min-height: 36px;
+  margin-bottom: 8px;
+}
+
 .distraction-panel .eyebrow {
   margin-bottom: 5px;
 }

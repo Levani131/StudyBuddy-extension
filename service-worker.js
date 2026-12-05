@@ -6,6 +6,7 @@ importScripts("timer-config.js", "domain-utils.js");
   const CONFIG = StudyBuddyTimerConfig;
   const MAX_BLOCKED_DOMAINS = 30;
   const BLOCKING_RULE_ID_BASE = 20000;
+  const BLOCKING_RULE_ID_LIMIT = BLOCKING_RULE_ID_BASE + MAX_BLOCKED_DOMAINS + 2;
   const EMPTY_PROGRESS = {
     points: 0,
     completedSessions: 0,
@@ -122,6 +123,8 @@ importScripts("timer-config.js", "domain-utils.js");
     if (!value || value.version !== 1 ||
       !value.timer || typeof value.timer !== "object" ||
       (value.timer.mode !== "focus" && value.timer.mode !== "break") ||
+      (Object.prototype.hasOwnProperty.call(value, "blockAllEnabled") &&
+        typeof value.blockAllEnabled !== "boolean") ||
       !value.progress || typeof value.progress !== "object" || Array.isArray(value.progress)) {
       throw new Error("Saved timer data has an unsupported format. It has not been changed.");
     }
@@ -131,19 +134,24 @@ importScripts("timer-config.js", "domain-utils.js");
       progress: normalizeProgress(value.progress),
       migrationPending: value.migrationPending === true,
       blockedDomains: Object.prototype.hasOwnProperty.call(value, "blockedDomains")
-        ? normalizeDomainList(value.blockedDomains)
+        ? normalizeDomainList(value.blockedDomains, "site-blocking")
+        : [],
+      blockAllEnabled: value.blockAllEnabled === true,
+      allowedDomains: Object.prototype.hasOwnProperty.call(value, "allowedDomains")
+        ? normalizeDomainList(value.allowedDomains, "allowlist")
         : [],
     };
   }
 
-  function normalizeDomainList(domains) {
+  function normalizeDomainList(domains, label) {
+    const listName = label === "allowlist" ? "allowlist" : "site-blocking list";
     if (!Array.isArray(domains) || domains.length > MAX_BLOCKED_DOMAINS) {
-      throw new Error("The site-blocking list must contain at most " + MAX_BLOCKED_DOMAINS + " domains.");
+      throw new Error("The " + listName + " must contain at most " + MAX_BLOCKED_DOMAINS + " domains.");
     }
     const normalized = [];
     domains.forEach(function (value) {
       const domain = StudyBuddyDomainUtils.normalizeDomain(value);
-      if (!domain) throw new Error("The site-blocking list contains an invalid domain.");
+      if (!domain) throw new Error("The " + listName + " contains an invalid domain.");
       if (normalized.indexOf(domain) === -1) normalized.push(domain);
     });
     return normalized;
@@ -155,17 +163,20 @@ importScripts("timer-config.js", "domain-utils.js");
     if (!Array.isArray(saved)) {
       throw new Error("Existing distraction data has an invalid format. It has not been overwritten.");
     }
-    return normalizeDomainList(saved.slice(0, MAX_BLOCKED_DOMAINS));
+    return normalizeDomainList(saved.slice(0, MAX_BLOCKED_DOMAINS), "site-blocking");
   }
 
   async function loadState(legacy) {
     const stored = await chrome.storage.local.get(STORAGE_KEY);
     if (Object.prototype.hasOwnProperty.call(stored, STORAGE_KEY)) {
       const state = validateStoredState(stored[STORAGE_KEY]);
+      const needsSave = !Object.prototype.hasOwnProperty.call(stored[STORAGE_KEY], "blockedDomains") ||
+        !Object.prototype.hasOwnProperty.call(stored[STORAGE_KEY], "blockAllEnabled") ||
+        !Object.prototype.hasOwnProperty.call(stored[STORAGE_KEY], "allowedDomains");
       if (!Object.prototype.hasOwnProperty.call(stored[STORAGE_KEY], "blockedDomains")) {
         state.blockedDomains = normalizeLegacyDomains(legacy && legacy.distractions);
-        await saveState(state);
       }
+      if (needsSave) await saveState(state);
       return state;
     }
 
@@ -177,6 +188,8 @@ importScripts("timer-config.js", "domain-utils.js");
       progress: normalizeProgress(oldProgress),
       migrationPending: true,
       blockedDomains: normalizeLegacyDomains(legacy && legacy.distractions),
+      blockAllEnabled: false,
+      allowedDomains: [],
     };
     await saveState(state);
     return state;
@@ -296,21 +309,44 @@ importScripts("timer-config.js", "domain-utils.js");
   }
 
   async function syncBlockingRules(state) {
-    const domains = state.timer.mode === "focus" && state.timer.isRunning
-      ? state.blockedDomains
-      : [];
-    const expected = domains.map(function (domain, index) {
-      return {
-        id: BLOCKING_RULE_ID_BASE + index,
-        priority: 1,
-        action: { type: "block" },
-        condition: { urlFilter: "||" + domain + "^" },
-      };
-    });
+    const isFocusRunning = state.timer.mode === "focus" && state.timer.isRunning;
+    let expected = [];
+    if (isFocusRunning && state.blockAllEnabled) {
+      expected = [
+        {
+          id: BLOCKING_RULE_ID_BASE,
+          priority: 1,
+          action: { type: "block" },
+          condition: { urlFilter: "|http://" },
+        },
+        {
+          id: BLOCKING_RULE_ID_BASE + 1,
+          priority: 1,
+          action: { type: "block" },
+          condition: { urlFilter: "|https://" },
+        },
+      ];
+      state.allowedDomains.forEach(function (domain, index) {
+        expected.push({
+          id: BLOCKING_RULE_ID_BASE + 2 + index,
+          priority: 2,
+          action: { type: "allow" },
+          condition: { urlFilter: "||" + domain + "^" },
+        });
+      });
+    } else if (isFocusRunning) {
+      expected = state.blockedDomains.map(function (domain, index) {
+        return {
+          id: BLOCKING_RULE_ID_BASE + index,
+          priority: 1,
+          action: { type: "block" },
+          condition: { urlFilter: "||" + domain + "^" },
+        };
+      });
+    }
     const current = await chrome.declarativeNetRequest.getDynamicRules();
     const owned = current.filter(function (rule) {
-      return rule.id >= BLOCKING_RULE_ID_BASE &&
-        rule.id < BLOCKING_RULE_ID_BASE + MAX_BLOCKED_DOMAINS;
+      return rule.id >= BLOCKING_RULE_ID_BASE && rule.id < BLOCKING_RULE_ID_LIMIT;
     });
     const same = owned.length === expected.length && expected.every(function (rule) {
       return owned.some(function (currentRule) {
@@ -325,6 +361,21 @@ importScripts("timer-config.js", "domain-utils.js");
       removeRuleIds: owned.map(function (rule) { return rule.id; }),
       addRules: expected,
     });
+  }
+
+  async function saveBlockingState(state, previous, label) {
+    try {
+      await syncBlockingRules(state);
+      await saveState(state);
+    } catch (error) {
+      restoreState(state, previous);
+      try {
+        await syncBlockingRules(state);
+      } catch (rollbackError) {
+        console.error("StudyBuddy could not restore " + label + " after an update failed:", rollbackError);
+      }
+      throw error;
+    }
   }
 
   async function syncAlarm(timer, now) {
@@ -472,19 +523,25 @@ importScripts("timer-config.js", "domain-utils.js");
 
     if (message.action === "UPDATE_BLOCKING_DOMAINS") {
       const previous = cloneState(state);
-      state.blockedDomains = normalizeDomainList(message.domains);
-      try {
-        await syncBlockingRules(state);
-        await saveState(state);
-      } catch (error) {
-        restoreState(state, previous);
-        try {
-          await syncBlockingRules(state);
-        } catch (rollbackError) {
-          console.error("StudyBuddy could not restore site-blocking rules after a list update failed:", rollbackError);
-        }
-        throw error;
+      state.blockedDomains = normalizeDomainList(message.domains, "site-blocking");
+      await saveBlockingState(state, previous, "site-blocking rules");
+      return { state: state };
+    }
+
+    if (message.action === "UPDATE_ALLOWED_DOMAINS") {
+      const previous = cloneState(state);
+      state.allowedDomains = normalizeDomainList(message.domains, "allowlist");
+      await saveBlockingState(state, previous, "allowed-site rules");
+      return { state: state };
+    }
+
+    if (message.action === "SET_BLOCK_ALL") {
+      if (typeof message.enabled !== "boolean") {
+        throw new Error("The block-all setting must be on or off.");
       }
+      const previous = cloneState(state);
+      state.blockAllEnabled = message.enabled;
+      await saveBlockingState(state, previous, "block-all rules");
       return { state: state };
     }
 
@@ -526,7 +583,12 @@ importScripts("timer-config.js", "domain-utils.js");
       if (!Object.prototype.hasOwnProperty.call(stored, STORAGE_KEY)) {
         const timer = defaultTimer();
         await syncAlarm(timer, Date.now());
-        await syncBlockingRules({ timer: timer, blockedDomains: [] });
+        await syncBlockingRules({
+          timer: timer,
+          blockedDomains: [],
+          blockAllEnabled: false,
+          allowedDomains: [],
+        });
         return;
       }
       const state = validateStoredState(stored[STORAGE_KEY]);

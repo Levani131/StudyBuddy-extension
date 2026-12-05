@@ -164,7 +164,7 @@
         }
 
         function ownedRules() {
-          return sharedRules.filter(function (rule) { return rule.id >= 20000 && rule.id < 20030; });
+          return sharedRules.filter(function (rule) { return rule.id >= 20000 && rule.id < 20032; });
         }
 
         function ruleMatchesHost(rule, host) {
@@ -175,7 +175,17 @@
         async function run() {
           await loadWorker(false);
           let state = await send("GET_STATE", { legacy: { timer: null, progress: null, distractions: null } });
-          assert("A fresh worker initializes durable timer state", state.timer.mode === "focus" && state.progress.points === 0);
+          assert("A fresh worker initializes durable timer and blocking-mode state",
+            state.timer.mode === "focus" && state.progress.points === 0 &&
+            state.blockAllEnabled === false && Array.isArray(state.allowedDomains) &&
+            state.allowedDomains.length === 0);
+          delete sharedStorage[STORAGE_KEY].blockAllEnabled;
+          delete sharedStorage[STORAGE_KEY].allowedDomains;
+          state = await send("GET_STATE", { legacy: { timer: null, progress: null, distractions: null } });
+          assert("Existing stored timer state gains safe block-all defaults without losing its list",
+            state.blockAllEnabled === false && state.allowedDomains.length === 0 &&
+            Array.isArray(state.blockedDomains) &&
+            Object.prototype.hasOwnProperty.call(sharedStorage[STORAGE_KEY], "allowedDomains"));
           state = await send("IMPORT_BACKUP", {
             backup: {
               format: "studybuddy-backup-v1",
@@ -302,6 +312,80 @@
             state.blockedDomains[0] === "steampowered.com" &&
             JSON.stringify(ownedRules()) === rulesBeforeInvalidEdit);
 
+          state = await send("UPDATE_ALLOWED_DOMAINS", { domains: ["school.example.edu"] });
+          assert("Allowlist edits persist separately from the distraction list",
+            state.allowedDomains[0] === "school.example.edu" &&
+            state.blockedDomains[0] === "steampowered.com" &&
+            ownedRules().length === 1);
+          const rulesBeforeInvalidAllowlist = JSON.stringify(ownedRules());
+          let invalidAllowlistReported = false;
+          try {
+            await send("UPDATE_ALLOWED_DOMAINS", { domains: ["bad domain"] });
+          } catch (error) {
+            invalidAllowlistReported = error.message.includes("allowlist contains an invalid domain");
+          }
+          state = await currentState();
+          assert("Invalid allowlist edits are rejected without changing either list or its rules",
+            invalidAllowlistReported &&
+            state.allowedDomains[0] === "school.example.edu" &&
+            state.blockedDomains[0] === "steampowered.com" &&
+            JSON.stringify(ownedRules()) === rulesBeforeInvalidAllowlist);
+          window.failNextBlockingUpdate = true;
+          let blockAllFailureReported = false;
+          try {
+            await send("SET_BLOCK_ALL", { enabled: true });
+          } catch (error) {
+            blockAllFailureReported = error.message.includes("DNR failure");
+          }
+          state = await currentState();
+          assert("A failed block-all rule install rolls back the setting and existing rules",
+            blockAllFailureReported && !state.blockAllEnabled &&
+            ownedRules().length === 1 &&
+            ownedRules()[0].condition.urlFilter === "||steampowered.com^");
+
+          state = await send("SET_BLOCK_ALL", { enabled: true });
+          let allHttpBlocked = ownedRules().some(function (rule) {
+            return rule.action.type === "block" && rule.condition.urlFilter === "|http://";
+          });
+          let allHttpsBlocked = ownedRules().some(function (rule) {
+            return rule.action.type === "block" && rule.condition.urlFilter === "|https://";
+          });
+          let allowedSchoolRule = ownedRules().filter(function (rule) {
+            return rule.action.type === "allow" && rule.condition.urlFilter === "||school.example.edu^";
+          })[0];
+          assert("Block-all mode installs HTTP and HTTPS rules with higher-priority exceptions",
+            state.blockAllEnabled && ownedRules().length === 3 &&
+            allHttpBlocked && allHttpsBlocked &&
+            allowedSchoolRule && allowedSchoolRule.priority === 2 &&
+            !ownedRules().some(function (rule) { return rule.condition.urlFilter === "||steampowered.com^"; }));
+          assert("An allowlist domain allows its subdomains without allowing look-alikes",
+            ruleMatchesHost(allowedSchoolRule, "school.example.edu") &&
+            ruleMatchesHost(allowedSchoolRule, "portal.school.example.edu") &&
+            !ruleMatchesHost(allowedSchoolRule, "school.example.edu.attacker.test") &&
+            !ruleMatchesHost(allowedSchoolRule, "school.example.company"));
+
+          await loadWorker(true);
+          state = await emitStartup();
+          assert("Block-all mode and exceptions persist through worker restart",
+            state.blockAllEnabled && state.allowedDomains[0] === "school.example.edu" &&
+            ownedRules().length === 3);
+
+          state = await send("UPDATE_ALLOWED_DOMAINS", {
+            domains: ["school.example.edu", "library.example.edu"],
+          });
+          assert("Allowlist edits during focus immediately install new exception rules",
+            state.allowedDomains.length === 2 && ownedRules().length === 4 &&
+            ownedRules().some(function (rule) {
+              return rule.action.type === "allow" &&
+                rule.condition.urlFilter === "||library.example.edu^";
+            }));
+          state = await send("UPDATE_ALLOWED_DOMAINS", { domains: ["school.example.edu"] });
+          assert("Removing an allowed domain immediately removes its exception rule",
+            state.allowedDomains.length === 1 && ownedRules().length === 3 &&
+            !ownedRules().some(function (rule) {
+              return rule.condition.urlFilter === "||library.example.edu^";
+            }));
+
           window.clockNow += 20000;
           state = await send("PAUSE");
           assert("Pause persists the remaining duration and clears the deadline alarm", !state.timer.isRunning && state.timer.remainingSeconds === 40 && !sharedAlarms[ALARM_NAME]);
@@ -309,8 +393,12 @@
 
           state = await send("START");
           assert("Resume uses the paused remainder to set a new deadline", state.timer.isRunning && state.timer.endsAt === window.clockNow + 40000);
-          assert("Resuming focus reinstalls selected rules", ownedRules().length === 1);
+          assert("Resuming focus reinstalls the global block and allowlist rules", ownedRules().length === 3);
 
+          state = await send("SET_BLOCK_ALL", { enabled: false });
+          assert("Turning off block-all restores the separate distraction list",
+            !state.blockAllEnabled && ownedRules().length === 1 &&
+            ownedRules()[0].condition.urlFilter === "||steampowered.com^");
           state = await send("RESET", { durationMinutes: 1, subject: "Algebra" });
           assert("Reset stops the timer and restores its configured duration", !state.timer.isRunning && state.timer.remainingSeconds === 60 && !sharedAlarms[ALARM_NAME]);
           assert("Reset removes the blocking rules without touching unrelated rules", ownedRules().length === 0 && sharedRules.some(function (rule) { return rule.id === 77; }));
