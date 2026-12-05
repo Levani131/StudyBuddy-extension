@@ -5,6 +5,9 @@
   const DISTRACTION_STORAGE_KEY = "studybuddy.distractions";
   const MAX_TASKS = 3;
   const MAX_DISTRACTIONS = 30;
+  const COMPLETED_TASKS_PER_PAGE = 2;
+  const DISTRACTIONS_PER_PAGE = 4;
+  const LEARNING_WINS_PER_PAGE = 1;
   const TIMER_CONFIG = StudyBuddyTimerConfig;
   const MAX_LEARNING_WINS = TIMER_CONFIG.maxLearningWins;
   const DEFAULT_DURATION_MINUTES = TIMER_CONFIG.defaultDurationMinutes;
@@ -17,6 +20,7 @@
     typeof chrome.runtime.id === "string";
 
   const form = document.querySelector("#task-form");
+  const viewTabs = Array.from(document.querySelectorAll("[role='tab'][data-view]"));
   const titleInput = document.querySelector("#task-title");
   const dateInput = document.querySelector("#task-date");
   const formError = document.querySelector("#form-error");
@@ -26,6 +30,10 @@
   const completedSection = document.querySelector("#completed-section");
   const completedList = document.querySelector("#completed-list");
   const completedCount = document.querySelector("#completed-count");
+  const completedPagination = document.querySelector("#completed-pagination");
+  const completedPrevious = document.querySelector("#completed-previous");
+  const completedNext = document.querySelector("#completed-next");
+  const completedPageLabel = document.querySelector("#completed-page");
   const completeButton = document.querySelector("#complete-button");
   const tomorrowButton = document.querySelector("#tomorrow-button");
   const subjectInput = document.querySelector("#study-subject");
@@ -48,9 +56,15 @@
   const reflectionLabel = document.querySelector("#reflection-label");
   const reflectionNote = document.querySelector("#reflection-note");
   const reflectionSkipButton = document.querySelector("#reflection-skip");
+  const learningDetails = document.querySelector("#learning-wins");
   const learningCount = document.querySelector("#learning-count");
   const learningList = document.querySelector("#learning-list");
   const learningEmpty = document.querySelector("#learning-empty");
+  const achievementPanel = document.querySelector(".progress-achievements");
+  const learningPagination = document.querySelector("#learning-pagination");
+  const learningPrevious = document.querySelector("#learning-previous");
+  const learningNext = document.querySelector("#learning-next");
+  const learningPageLabel = document.querySelector("#learning-page");
   const distractionForm = document.querySelector("#distraction-form");
   const distractionDomainInput = document.querySelector("#distraction-domain");
   const distractionError = document.querySelector("#distraction-error");
@@ -59,6 +73,10 @@
   const distractionList = document.querySelector("#distraction-list");
   const distractionCount = document.querySelector("#distraction-count");
   const distractionEmpty = document.querySelector("#distraction-empty");
+  const distractionPagination = document.querySelector("#distraction-pagination");
+  const distractionPrevious = document.querySelector("#distraction-previous");
+  const distractionNext = document.querySelector("#distraction-next");
+  const distractionPageLabel = document.querySelector("#distraction-page");
   const presetButtons = document.querySelectorAll(".preset-button");
 
   migrationPanel.hidden = !hasBackgroundTimer;
@@ -84,8 +102,62 @@
   let backgroundStateLoaded = false;
   let settingsSaveTimeout = null;
   let distractionUpdatePending = false;
+  let completedPage = 0;
+  let distractionPage = 0;
+  let learningPage = 0;
+  let lastPendingSessionId = null;
 
   dateInput.value = toIsoDate(new Date());
+
+  viewTabs.forEach(function (tab) {
+    tab.addEventListener("click", function () {
+      showView(tab.dataset.view);
+    });
+    tab.addEventListener("keydown", function (event) {
+      const currentIndex = viewTabs.indexOf(tab);
+      let nextIndex = currentIndex;
+      if (event.key === "ArrowRight") nextIndex = (currentIndex + 1) % viewTabs.length;
+      else if (event.key === "ArrowLeft") nextIndex = (currentIndex - 1 + viewTabs.length) % viewTabs.length;
+      else if (event.key === "Home") nextIndex = 0;
+      else if (event.key === "End") nextIndex = viewTabs.length - 1;
+      else return;
+      event.preventDefault();
+      const nextTab = viewTabs[nextIndex];
+      showView(nextTab.dataset.view);
+      nextTab.focus();
+    });
+  });
+
+  completedPrevious.addEventListener("click", function () {
+    completedPage -= 1;
+    renderCompletedTasks();
+  });
+  completedNext.addEventListener("click", function () {
+    completedPage += 1;
+    renderCompletedTasks();
+  });
+  distractionPrevious.addEventListener("click", function () {
+    distractionPage -= 1;
+    renderDistractions();
+  });
+  distractionNext.addEventListener("click", function () {
+    distractionPage += 1;
+    renderDistractions();
+  });
+  learningPrevious.addEventListener("click", function () {
+    learningPage -= 1;
+    renderLearningWins();
+  });
+  learningNext.addEventListener("click", function () {
+    learningPage += 1;
+    renderLearningWins();
+  });
+  achievementPanel.querySelector("summary").addEventListener("click", function () {
+    if (!achievementPanel.open) learningDetails.open = false;
+  });
+  learningDetails.querySelector("summary").addEventListener("click", function () {
+    if (!learningDetails.open) achievementPanel.open = false;
+  });
 
   form.addEventListener("submit", function (event) {
     event.preventDefault();
@@ -160,6 +232,7 @@
     };
     if (!saveTaskState(nextState)) return;
     selectedId = null;
+    completedPage = 0;
     formError.textContent = "";
     render();
   });
@@ -439,7 +512,10 @@
 
   function renderCompletedTasks() {
     completedList.replaceChildren();
-    completedTasks.forEach(function (task) {
+    const pageCount = Math.max(1, Math.ceil(completedTasks.length / COMPLETED_TASKS_PER_PAGE));
+    completedPage = Math.max(0, Math.min(completedPage, pageCount - 1));
+    const firstIndex = completedPage * COMPLETED_TASKS_PER_PAGE;
+    completedTasks.slice(firstIndex, firstIndex + COMPLETED_TASKS_PER_PAGE).forEach(function (task) {
       const item = document.createElement("li");
       item.className = "task-item completed-task";
 
@@ -462,6 +538,14 @@
     });
     completedCount.textContent = completedTasks.length + " completed";
     completedSection.hidden = completedTasks.length === 0;
+    updatePagination(
+      completedPagination,
+      completedPrevious,
+      completedNext,
+      completedPageLabel,
+      completedPage,
+      pageCount
+    );
   }
 
   function getDurationMinutes() {
@@ -571,6 +655,7 @@
     renderTimer();
     renderProgress();
     renderLearningWins();
+    if (finishedMode === "focus") showView("progress");
   }
 
   function unlockAchievements() {
@@ -675,6 +760,7 @@
     renderBlockingStatus();
     renderProgress();
     renderLearningWins();
+    if (focusCompleted || restoredPendingSession) showView("progress");
     if (focusCompleted) timerStatus.textContent = "Focus session complete! You earned " + FOCUS_POINTS + " points.";
     else if (breakCompleted) timerStatus.textContent = "Break complete. Ready to focus again?";
     else if (restoredPendingSession) timerStatus.textContent = "Your focus session completed while StudyBuddy was closed.";
@@ -805,6 +891,25 @@
     if (hasBackgroundTimer) requestBackgroundTimer("GET_STATE");
   }
 
+  function showView(name) {
+    const selectedTab = viewTabs.find(function (tab) { return tab.dataset.view === name; });
+    if (!selectedTab) return;
+    activeView = name;
+    viewTabs.forEach(function (tab) {
+      const selected = tab === selectedTab;
+      tab.setAttribute("aria-selected", selected ? "true" : "false");
+      tab.tabIndex = selected ? 0 : -1;
+      document.querySelector("#view-" + tab.dataset.view).hidden = !selected;
+    });
+  }
+
+  function updatePagination(container, previous, next, label, pageIndex, pageCount) {
+    container.hidden = pageCount <= 1;
+    previous.disabled = pageIndex <= 0;
+    next.disabled = pageIndex >= pageCount - 1;
+    label.textContent = (pageIndex + 1) + " / " + pageCount;
+  }
+
   function renderProgress() {
     pointsTotal.textContent = String(progress.points);
     achievementCount.textContent = progress.achievements.length + " / " + ACHIEVEMENTS.length + " unlocked";
@@ -835,12 +940,22 @@
     const pending = findPendingSession();
     reflectionForm.hidden = !pending;
     if (pending) {
+      if (lastPendingSessionId !== pending.id) {
+        learningPage = 0;
+        learningDetails.open = true;
+      }
+      lastPendingSessionId = pending.id;
       reflectionLabel.textContent = "What did you figure out in " + pending.subject + "?";
+    } else {
+      lastPendingSessionId = null;
     }
 
     learningCount.textContent = progress.takeawaysSaved + " saved";
     learningList.replaceChildren();
-    progress.sessions.slice(0, 5).forEach(function (session) {
+    const pageCount = Math.max(1, Math.ceil(progress.sessions.length / LEARNING_WINS_PER_PAGE));
+    learningPage = Math.max(0, Math.min(learningPage, pageCount - 1));
+    const firstIndex = learningPage * LEARNING_WINS_PER_PAGE;
+    progress.sessions.slice(firstIndex, firstIndex + LEARNING_WINS_PER_PAGE).forEach(function (session) {
       const item = document.createElement("li");
       item.className = "learning-item";
 
@@ -856,6 +971,14 @@
     });
 
     learningEmpty.hidden = progress.sessions.length !== 0;
+    updatePagination(
+      learningPagination,
+      learningPrevious,
+      learningNext,
+      learningPageLabel,
+      learningPage,
+      pageCount
+    );
   }
 
   function formatSessionDate(value) {
@@ -886,6 +1009,7 @@
       return;
     }
 
+    distractionPage = Math.floor(distractions.length / DISTRACTIONS_PER_PAGE);
     commitDistractions(distractions.concat(domain));
   }
 
@@ -968,7 +1092,10 @@
   function renderDistractions() {
     distractionList.replaceChildren();
 
-    distractions.forEach(function (domain) {
+    const pageCount = Math.max(1, Math.ceil(distractions.length / DISTRACTIONS_PER_PAGE));
+    distractionPage = Math.max(0, Math.min(distractionPage, pageCount - 1));
+    const firstIndex = distractionPage * DISTRACTIONS_PER_PAGE;
+    distractions.slice(firstIndex, firstIndex + DISTRACTIONS_PER_PAGE).forEach(function (domain) {
       const item = document.createElement("li");
       item.className = "distraction-item";
 
@@ -989,6 +1116,14 @@
 
     distractionCount.textContent = distractions.length + " / " + MAX_DISTRACTIONS + " sites";
     distractionEmpty.hidden = distractions.length !== 0;
+    updatePagination(
+      distractionPagination,
+      distractionPrevious,
+      distractionNext,
+      distractionPageLabel,
+      distractionPage,
+      pageCount
+    );
     presetButtons.forEach(function (button) {
       const alreadyAdded = distractions.indexOf(button.dataset.domain) !== -1;
       button.disabled = alreadyAdded;
@@ -1203,10 +1338,12 @@
 
   if (timer.focusDurationMinutes) durationInput.value = String(timer.focusDurationMinutes);
   if (timer.subject) subjectInput.value = timer.subject;
+  showView("focus");
   renderDistractions();
   renderBlockingStatus();
   if (hasBackgroundTimer) {
     render();
+    if (findPendingSession()) showView("progress");
     refreshBackgroundTimer();
     window.setInterval(refreshBackgroundTimer, 1000);
     window.addEventListener("focus", refreshBackgroundTimer);
@@ -1219,5 +1356,6 @@
       else startTicker();
     }
     render();
+    if (findPendingSession()) showView("progress");
   }
 })();

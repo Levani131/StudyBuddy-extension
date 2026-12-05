@@ -8,6 +8,7 @@ StudyBuddy is a local-only study planner with a focus timer and student rewards.
 - Earn 10 points for each completed focus session and bonus points for achievements.
 - At the end of a focus session, save a short “learning win” tied to its subject and review recent study takeaways.
 - Keep a local distraction list with quick-add buttons for YouTube and Steam.
+- Use compact Focus, Tasks, Sites, and Progress views in a fixed-size popup; longer histories are paginated without deleting saved entries.
 
 Tasks are stored in the extension page's local storage. The timer, rewards, and blocking list are stored in `chrome.storage.local` and maintained by the Manifest V3 service worker. The extension requests `alarms`, `storage`, and `declarativeNetRequest`; it does not request host permissions. Chrome may show a permission warning for declarative network blocking.
 
@@ -35,4 +36,4 @@ Dynamic blocking rules are persistent too. Startup and timer/list events reconci
 
 ## Checks
 
-Serve this folder with a static HTTP server, then open `tests/task-workflow.test.html` and `tests/timer-worker.test.html`. The first page tests task persistence; the timer page tests timer and site-rule lifecycle using mocked Chrome APIs, including domain matching boundaries, list edits, pause/resume, expiry, worker termination, and startup reconciliation. These are simulations, not a real Chrome DNR enforcement or unpacked-extension installation test.
+Serve this folder with a static HTTP server, then open `tests/task-workflow.test.html`, `tests/timer-worker.test.html`, and `tests/popup-navigation.test.html`. These pages test task persistence, timer and site-rule lifecycle using mocked Chrome APIs, and popup navigation/pagination at a compact viewport. They are simulations, not a real Chrome DNR enforcement or unpacked-extension installation test.
