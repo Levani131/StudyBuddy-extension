@@ -207,7 +207,7 @@
           assert("A validated legacy backup migrates timer, progress, and domains", state.migrationPending === false && state.timer.subject === "Migrated subject" && state.progress.points === 7 && state.blockedDomains[0] === "study.example.com");
 
           state = await send("UPDATE_BLOCKING_DOMAINS", {
-            domains: ["study.example.com", "docs.example.net"],
+            domains: ["steampowered.com", "steamcommunity.com"],
           });
           assert("Site-list edits persist without installing rules outside focus", state.blockedDomains.length === 2 && ownedRules().length === 0);
 
@@ -249,22 +249,28 @@
           assert("Start stores an absolute deadline and creates an alarm", state.timer.isRunning && sharedAlarms[ALARM_NAME].scheduledTime === state.timer.endsAt);
           assert("Starting focus installs only StudyBuddy-owned rules", ownedRules().length === 2 && sharedRules.some(function (rule) { return rule.id === 77; }));
           const selectedRule = ownedRules().filter(function (rule) {
-            return rule.condition.urlFilter === "||study.example.com^";
+            return rule.condition.urlFilter === "||steampowered.com^";
           })[0];
-          assert("A selected domain and its subdomains match, without matching look-alikes or unlisted sites",
-            ruleMatchesHost(selectedRule, "study.example.com") &&
-            ruleMatchesHost(selectedRule, "notes.study.example.com") &&
-            !ruleMatchesHost(selectedRule, "study.example.com.attacker.test") &&
-            !ruleMatchesHost(selectedRule, "study.example.company") &&
+          const communityRule = ownedRules().filter(function (rule) {
+            return rule.condition.urlFilter === "||steamcommunity.com^";
+          })[0];
+          assert("Steam Store rules match its subdomains, without matching look-alikes or unlisted sites",
+            ruleMatchesHost(selectedRule, "steampowered.com") &&
+            ruleMatchesHost(selectedRule, "store.steampowered.com") &&
+            !ruleMatchesHost(selectedRule, "steampowered.com.attacker.test") &&
+            !ruleMatchesHost(selectedRule, "notsteampowered.com") &&
             !ruleMatchesHost(selectedRule, "unlisted.example.org"));
+          assert("The Steam Community suggestion has its own removable domain rule",
+            ruleMatchesHost(communityRule, "steamcommunity.com") &&
+            ruleMatchesHost(communityRule, "www.steamcommunity.com"));
 
           state = await send("UPDATE_BLOCKING_DOMAINS", {
-            domains: ["study.example.com", "videos.example.net"],
+            domains: ["steampowered.com", "videos.example.net"],
           });
           assert("Editing the selected list during focus immediately reconciles rules",
             state.blockedDomains[1] === "videos.example.net" &&
             ownedRules().some(function (rule) { return rule.condition.urlFilter === "||videos.example.net^"; }) &&
-            !ownedRules().some(function (rule) { return rule.condition.urlFilter === "||docs.example.net^"; }));
+            !ownedRules().some(function (rule) { return rule.condition.urlFilter === "||steamcommunity.com^"; }));
           window.failNextStorageSet = true;
           let listStorageFailureReported = false;
           try {
@@ -279,10 +285,10 @@
             listStorageFailureReported && state.blockedDomains[1] === "videos.example.net" &&
             ownedRules().some(function (rule) { return rule.condition.urlFilter === "||videos.example.net^"; }) &&
             !ownedRules().some(function (rule) { return rule.condition.urlFilter === "||temporary.example.org^"; }));
-          state = await send("UPDATE_BLOCKING_DOMAINS", { domains: ["study.example.com"] });
+          state = await send("UPDATE_BLOCKING_DOMAINS", { domains: ["steampowered.com"] });
           assert("Removing a selected domain during focus immediately removes its rule",
             state.blockedDomains.length === 1 && ownedRules().length === 1 &&
-            ownedRules()[0].condition.urlFilter === "||study.example.com^");
+            ownedRules()[0].condition.urlFilter === "||steampowered.com^");
           const rulesBeforeInvalidEdit = JSON.stringify(ownedRules());
           let invalidDomainReported = false;
           try {
@@ -293,7 +299,7 @@
           state = await currentState();
           assert("Invalid domain edits are rejected without changing the saved list or rules",
             invalidDomainReported && state.blockedDomains.length === 1 &&
-            state.blockedDomains[0] === "study.example.com" &&
+            state.blockedDomains[0] === "steampowered.com" &&
             JSON.stringify(ownedRules()) === rulesBeforeInvalidEdit);
 
           window.clockNow += 20000;

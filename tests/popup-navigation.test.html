@@ -8,7 +8,7 @@
       body { max-width: 760px; margin: 24px auto; padding: 0 16px; font: 16px/1.5 sans-serif; }
       .pass { color: #176b43; }
       .fail { color: #b42318; }
-      iframe { display: block; width: min(380px, 100%); height: 440px; margin-top: 16px; border: 1px solid #ccd3df; }
+      iframe { display: block; width: min(380px, 100%); height: 560px; margin-top: 16px; border: 1px solid #ccd3df; }
     </style>
   </head>
   <body>
@@ -124,6 +124,29 @@
             doc().querySelectorAll("#distraction-list .distraction-item").length === 1 &&
             doc().querySelector("#distraction-page").textContent === "3 / 3" &&
             JSON.parse(localStorage.getItem("studybuddy.distractions")).length === 9);
+          const suggestionSelect = doc().querySelector("#distraction-suggestion");
+          assert("Suggested sites are optional and do not block until selected",
+            !JSON.parse(localStorage.getItem("studybuddy.distractions")).includes("steampowered.com") &&
+            suggestionSelect.querySelector("option[value='steam']"));
+          suggestionSelect.value = "steam";
+          suggestionSelect.dispatchEvent(new frame.contentWindow.Event("change", { bubbles: true }));
+          doc().querySelector("#add-suggestion").click();
+          let selectedDomains = JSON.parse(localStorage.getItem("studybuddy.distractions"));
+          assert("Adding the Steam suggestion saves its store and community domains",
+            selectedDomains.includes("steampowered.com") &&
+            selectedDomains.includes("steamcommunity.com"));
+          const steamStoreRemove = doc().querySelector("#distraction-list button[data-domain='steampowered.com']");
+          steamStoreRemove.click();
+          selectedDomains = JSON.parse(localStorage.getItem("studybuddy.distractions"));
+          assert("Removing the Steam Store domain allows it while preserving other selections",
+            !selectedDomains.includes("steampowered.com") &&
+            selectedDomains.includes("steamcommunity.com"));
+          doc().querySelector("#distraction-list button[data-domain='steamcommunity.com']").click();
+          selectedDomains = JSON.parse(localStorage.getItem("studybuddy.distractions"));
+          assert("Removing the remaining Steam domain fully unblocks the suggested site",
+            !selectedDomains.includes("steampowered.com") &&
+            !selectedDomains.includes("steamcommunity.com") &&
+            selectedDomains.length === 9);
           assert("Site pagination remains visible inside its panel",
             doc().querySelector("#distraction-pagination").getBoundingClientRect().bottom <=
               doc().querySelector("#view-sites").getBoundingClientRect().bottom);

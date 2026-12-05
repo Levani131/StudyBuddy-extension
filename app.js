@@ -7,6 +7,20 @@
   const MAX_DISTRACTIONS = 30;
   const COMPLETED_TASKS_PER_PAGE = 2;
   const DISTRACTIONS_PER_PAGE = 4;
+  const SITE_SUGGESTIONS = [
+    { id: "youtube", domains: ["youtube.com", "youtu.be"] },
+    { id: "netflix", domains: ["netflix.com"] },
+    { id: "twitch", domains: ["twitch.tv"] },
+    { id: "tiktok", domains: ["tiktok.com"] },
+    { id: "instagram", domains: ["instagram.com"] },
+    { id: "facebook", domains: ["facebook.com"] },
+    { id: "x", domains: ["x.com", "twitter.com"] },
+    { id: "reddit", domains: ["reddit.com"] },
+    { id: "discord", domains: ["discord.com", "discord.gg"] },
+    { id: "steam", domains: ["steampowered.com", "steamcommunity.com"] },
+    { id: "roblox", domains: ["roblox.com"] },
+    { id: "spotify", domains: ["spotify.com"] },
+  ];
   const LEARNING_WINS_PER_PAGE = 1;
   const TIMER_CONFIG = StudyBuddyTimerConfig;
   const MAX_LEARNING_WINS = TIMER_CONFIG.maxLearningWins;
@@ -68,6 +82,8 @@
   const distractionForm = document.querySelector("#distraction-form");
   const distractionDomainInput = document.querySelector("#distraction-domain");
   const distractionError = document.querySelector("#distraction-error");
+  const distractionSuggestion = document.querySelector("#distraction-suggestion");
+  const addSuggestionButton = document.querySelector("#add-suggestion");
   const blockingStatus = document.querySelector("#blocking-status");
   const blockingError = document.querySelector("#blocking-error");
   const distractionList = document.querySelector("#distraction-list");
@@ -77,8 +93,6 @@
   const distractionPrevious = document.querySelector("#distraction-previous");
   const distractionNext = document.querySelector("#distraction-next");
   const distractionPageLabel = document.querySelector("#distraction-page");
-  const presetButtons = document.querySelectorAll(".preset-button");
-
   migrationPanel.hidden = !hasBackgroundTimer;
 
   let taskState;
@@ -329,10 +343,12 @@
     addDistraction(distractionDomainInput.value);
   });
 
-  presetButtons.forEach(function (button) {
-    button.addEventListener("click", function () {
-      addDistraction(button.dataset.domain);
-    });
+  distractionSuggestion.addEventListener("change", function () {
+    addSuggestionButton.disabled = !distractionSuggestion.value || distractionUpdatePending;
+  });
+
+  addSuggestionButton.addEventListener("click", function () {
+    addSuggestedDistraction(distractionSuggestion.value);
   });
 
   distractionList.addEventListener("click", function (event) {
@@ -1013,6 +1029,29 @@
     commitDistractions(distractions.concat(domain));
   }
 
+  function addSuggestedDistraction(id) {
+    const suggestion = SITE_SUGGESTIONS.find(function (item) { return item.id === id; });
+    if (!suggestion) {
+      distractionError.textContent = "Choose one of the suggested sites first.";
+      return;
+    }
+
+    const additions = suggestion.domains.filter(function (domain) {
+      return distractions.indexOf(domain) === -1;
+    });
+    if (additions.length === 0) {
+      distractionError.textContent = "Those suggested domains are already on your list.";
+      return;
+    }
+    if (distractions.length + additions.length > MAX_DISTRACTIONS) {
+      distractionError.textContent = "Your list is full. Remove a site before adding these suggestions.";
+      return;
+    }
+
+    distractionPage = Math.floor(distractions.length / DISTRACTIONS_PER_PAGE);
+    commitDistractions(distractions.concat(additions));
+  }
+
   function normalizeDomain(value) {
     return StudyBuddyDomainUtils.normalizeDomain(value);
   }
@@ -1031,6 +1070,8 @@
         if (!state) return;
         distractionError.textContent = "";
         distractionDomainInput.value = "";
+        distractionSuggestion.value = "";
+        addSuggestionButton.disabled = true;
       });
       return;
     }
@@ -1045,6 +1086,7 @@
       saveDistractions();
       distractionError.textContent = "";
       distractionDomainInput.value = "";
+      distractionSuggestion.value = "";
     } catch (error) {
       distractions = previous;
       distractionError.textContent = "The site list could not be saved: " + error.message;
@@ -1056,7 +1098,8 @@
   function setDistractionControlsDisabled(disabled) {
     distractionDomainInput.disabled = disabled;
     distractionForm.querySelector("button[type='submit']").disabled = disabled;
-    presetButtons.forEach(function (button) { button.disabled = disabled || distractions.indexOf(button.dataset.domain) !== -1; });
+    distractionSuggestion.disabled = disabled;
+    addSuggestionButton.disabled = disabled || !distractionSuggestion.value;
     distractionList.querySelectorAll("button[data-domain]").forEach(function (button) {
       button.disabled = disabled;
     });
@@ -1069,6 +1112,10 @@
     }
     if (!backgroundTimerReady) {
       blockingStatus.textContent = "Checking the saved timer and site-blocking rules...";
+      return;
+    }
+    if (backgroundMigrationPending && !(timer.mode === "focus" && timer.isRunning)) {
+      blockingStatus.textContent = "Finish the one-time setup on the Focus tab before starting website blocking.";
       return;
     }
     if (timer.mode === "focus" && timer.isRunning) {
@@ -1124,13 +1171,16 @@
       distractionPage,
       pageCount
     );
-    presetButtons.forEach(function (button) {
-      const alreadyAdded = distractions.indexOf(button.dataset.domain) !== -1;
-      button.disabled = alreadyAdded;
-      button.textContent = alreadyAdded
-        ? "Added " + (button.dataset.domain === "steampowered.com" ? "Steam" : "YouTube")
-        : "+ " + (button.dataset.domain === "steampowered.com" ? "Steam" : "YouTube");
+    Array.from(distractionSuggestion.options).forEach(function (option) {
+      if (!option.value) return;
+      const suggestion = SITE_SUGGESTIONS.find(function (item) { return item.id === option.value; });
+      option.disabled = suggestion.domains.every(function (domain) {
+        return distractions.indexOf(domain) !== -1;
+      });
     });
+    if (distractionSuggestion.selectedOptions.length &&
+      distractionSuggestion.selectedOptions[0].disabled) distractionSuggestion.value = "";
+    addSuggestionButton.disabled = distractionUpdatePending || !distractionSuggestion.value;
   }
 
   function loadTaskState() {

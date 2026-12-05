@@ -108,12 +108,32 @@
           </div>
           <span id="distraction-count" class="count"></span>
         </div>
-        <p class="distraction-description">Selected domains and subdomains are blocked while focus runs.</p>
+        <p class="distraction-description">Selected domains and subdomains are blocked only during active focus. Suggestions are optional; remove a site to allow it.</p>
         <p id="blocking-status" class="blocking-status" role="status" aria-live="polite"></p>
         <p id="blocking-error" class="error blocking-error" role="alert"></p>
         <div class="distraction-presets" aria-label="Suggested sites">
-          <button type="button" class="button preset-button" data-domain="youtube.com">+ YouTube</button>
-          <button type="button" class="button preset-button" data-domain="steampowered.com">+ Steam</button>
+          <select id="distraction-suggestion" aria-label="Optional suggested sites">
+            <option value="">Optional suggestions...</option>
+            <optgroup label="Video and streaming">
+              <option value="youtube">YouTube</option>
+              <option value="netflix">Netflix</option>
+              <option value="twitch">Twitch</option>
+            </optgroup>
+            <optgroup label="Social and communities">
+              <option value="tiktok">TikTok</option>
+              <option value="instagram">Instagram</option>
+              <option value="facebook">Facebook</option>
+              <option value="x">X (Twitter)</option>
+              <option value="reddit">Reddit</option>
+              <option value="discord">Discord</option>
+            </optgroup>
+            <optgroup label="Games and music">
+              <option value="steam">Steam Store and Community</option>
+              <option value="roblox">Roblox</option>
+              <option value="spotify">Spotify</option>
+            </optgroup>
+          </select>
+          <button id="add-suggestion" type="button" class="button" disabled>Add</button>
         </div>
         <form id="distraction-form" class="distraction-form">
           <label for="distraction-domain">Add a website</label>
