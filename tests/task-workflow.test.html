@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>StudyBuddy task workflow checks</title>
+    <style>
+      body { max-width: 760px; margin: 32px auto; padding: 0 16px; font: 16px/1.5 sans-serif; }
+      .pass { color: #176b43; }
+      .fail { color: #b42318; }
+      iframe { width: 100%; height: 900px; margin-top: 24px; border: 1px solid #ccd3df; }
+    </style>
+  </head>
+  <body>
+    <h1>Task workflow checks</h1>
+    <p id="status" role="status">Running checks.</p>
+    <ol id="results"></ol>
+    <iframe id="studybuddy" title="StudyBuddy task workflow test page"></iframe>
+    <script>
+      (function () {
+        const STORAGE_KEY = "studybuddy.tasks";
+        const frame = document.querySelector("#studybuddy");
+        const status = document.querySelector("#status");
+        const results = document.querySelector("#results");
+        const originalTasks = localStorage.getItem(STORAGE_KEY);
+        const checks = [];
+
+        function assert(description, condition) {
+          if (!condition) throw new Error(description);
+          checks.push(description);
+        }
+
+        function frameDocument() {
+          return frame.contentDocument;
+        }
+
+        function submitTask(title, date) {
+          const doc = frameDocument();
+          doc.querySelector("#task-title").value = title;
+          doc.querySelector("#task-date").value = date;
+          doc.querySelector("#task-form").dispatchEvent(
+            new frame.contentWindow.Event("submit", { bubbles: true, cancelable: true })
+          );
+        }
+
+        function reloadFrame() {
+          const loaded = new Promise(function (resolve) {
+            frame.addEventListener("load", resolve, { once: true });
+          });
+          frame.contentWindow.location.reload();
+          return loaded;
+        }
+
+        async function run() {
+          const loaded = new Promise(function (resolve) {
+            frame.addEventListener("load", resolve, { once: true });
+          });
+          localStorage.removeItem(STORAGE_KEY);
+          frame.src = "../index.html";
+          await loaded;
+
+          assert("An empty task list starts with its empty-state message", !frameDocument().querySelector("#empty-state").hidden);
+          submitTask("   ", "2026-12-05");
+          assert("Whitespace-only titles are rejected", frameDocument().querySelector("#form-error").textContent.includes("valid due date"));
+          assert("Invalid input does not create stored tasks", localStorage.getItem(STORAGE_KEY) === null);
+          submitTask("Missing due date", "");
+          assert("Missing due dates are rejected", frameDocument().querySelector("#form-error").textContent.includes("valid due date"));
+          assert("Invalid dates do not create stored tasks", localStorage.getItem(STORAGE_KEY) === null);
+
+          localStorage.setItem(STORAGE_KEY, JSON.stringify([
+            { id: "legacy-task", title: "Existing priority", date: "2026-12-06" },
+          ]));
+          await reloadFrame();
+          assert("Existing array-format task data remains visible", frameDocument().querySelector("#task-list").textContent.includes("Existing priority"));
+
+          submitTask("Algebra worksheet", "2026-12-07");
+          let state = JSON.parse(localStorage.getItem(STORAGE_KEY));
+          assert("Adding a task retains legacy data and writes the current format", state.version === 2 && state.active.length === 2);
+          assert("The newly added task appears in the active list", frameDocument().querySelector("#task-list").textContent.includes("Algebra worksheet"));
+
+          const complete = frameDocument().querySelector("#complete-button");
+          complete.click();
+          assert("Completing without a selection shows a prompt", frameDocument().querySelector("#form-error").textContent.includes("Select a task"));
+          assert("Completing without a selection leaves tasks unchanged", JSON.parse(localStorage.getItem(STORAGE_KEY)).active.length === 2);
+
+          const radios = frameDocument().querySelectorAll("#task-list input[type='radio']");
+          radios[1].checked = true;
+          radios[1].dispatchEvent(new frame.contentWindow.Event("change", { bubbles: true }));
+          complete.click();
+          state = JSON.parse(localStorage.getItem(STORAGE_KEY));
+          assert("Completion removes the selected task from Active", state.active.length === 1 && !frameDocument().querySelector("#task-list").textContent.includes("Algebra worksheet"));
+          assert("Completion preserves the task in the Completed archive", state.completed.length === 1 && state.completed[0].title === "Algebra worksheet");
+
+          await reloadFrame();
+          assert("Reopening restores the remaining active task", frameDocument().querySelector("#task-list").textContent.includes("Existing priority"));
+          assert("Reopening restores the completed archive", frameDocument().querySelector("#completed-list").textContent.includes("Algebra worksheet"));
+
+          const storagePrototype = frame.contentWindow.Storage.prototype;
+          const originalSetItem = storagePrototype.setItem;
+          storagePrototype.setItem = function (key, value) {
+            if (key === STORAGE_KEY) throw new frame.contentWindow.DOMException("Storage is unavailable", "QuotaExceededError");
+            return originalSetItem.call(this, key, value);
+          };
+          try {
+            submitTask("Should not be lost", "2026-12-08");
+          } finally {
+            storagePrototype.setItem = originalSetItem;
+          }
+          assert("A storage failure is reported to the user", frameDocument().querySelector("#form-error").textContent.includes("Could not save"));
+          state = JSON.parse(localStorage.getItem(STORAGE_KEY));
+          assert("A failed write leaves active and completed tasks intact", state.active.length === 1 && state.completed.length === 1);
+          assert("A failed write does not clear the entered task", frameDocument().querySelector("#task-title").value === "Should not be lost");
+
+          const activeRadio = frameDocument().querySelector("#task-list input[type='radio']");
+          storagePrototype.setItem = function (key, value) {
+            if (key === STORAGE_KEY) throw new frame.contentWindow.DOMException("Storage is unavailable", "QuotaExceededError");
+            return originalSetItem.call(this, key, value);
+          };
+          try {
+            activeRadio.checked = true;
+            activeRadio.dispatchEvent(new frame.contentWindow.Event("change", { bubbles: true }));
+            frameDocument().querySelector("#complete-button").click();
+          } finally {
+            storagePrototype.setItem = originalSetItem;
+          }
+          state = JSON.parse(localStorage.getItem(STORAGE_KEY));
+          assert("A failed completion reports the storage error", frameDocument().querySelector("#form-error").textContent.includes("Could not save"));
+          assert("A failed completion keeps the selected task active and preserves the archive", state.active.length === 1 && state.completed.length === 1);
+
+          localStorage.setItem(STORAGE_KEY, "{invalid json");
+          await reloadFrame();
+          assert("Invalid saved data is reported instead of an empty-list fallback", frameDocument().querySelector("#form-error").textContent.includes("could not be read"));
+          assert("Task edits are disabled when saved data cannot be read", frameDocument().querySelector("#task-title").disabled);
+        }
+
+        run().then(function () {
+          checks.forEach(function (description) {
+            const item = document.createElement("li");
+            item.className = "pass";
+            item.textContent = "PASS: " + description;
+            results.append(item);
+          });
+          status.textContent = "Passed " + checks.length + " task workflow checks.";
+          status.className = "pass";
+        }).catch(function (error) {
+          checks.forEach(function (description) {
+            const item = document.createElement("li");
+            item.className = "pass";
+            item.textContent = "PASS: " + description;
+            results.append(item);
+          });
+          const failure = document.createElement("li");
+          failure.className = "fail";
+          failure.textContent = "FAIL: " + error.message;
+          results.append(failure);
+          status.textContent = "Task workflow checks failed.";
+          status.className = "fail";
+        }).finally(function () {
+          if (originalTasks === null) localStorage.removeItem(STORAGE_KEY);
+          else localStorage.setItem(STORAGE_KEY, originalTasks);
+        });
+      })();
+    </script>
+  </body>
+</html>

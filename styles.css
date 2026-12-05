@@ -95,6 +95,49 @@ h2 {
   background: #f2f4f8;
 }
 
+.legacy-migration {
+  margin-top: 16px;
+  padding: 14px;
+  border: 1px solid #cdd8fa;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.legacy-migration[hidden] {
+  display: none;
+}
+
+.legacy-migration h3 {
+  margin: 0 0 8px;
+  font-size: 0.95rem;
+}
+
+.legacy-migration p {
+  margin: 0 0 10px;
+  color: #69748a;
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+
+.legacy-migration label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.legacy-migration input[type="file"] {
+  min-height: auto;
+  padding: 6px;
+}
+
+.migration-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
 .timer-subject {
   margin: 24px 0 0;
   color: #69748a;
@@ -287,6 +330,18 @@ h2 {
   line-height: 1.5;
 }
 
+.blocking-status {
+  min-height: 22px;
+  margin: 0 0 6px;
+  color: #364d9c;
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.blocking-error {
+  color: #b42318;
+}
+
 .distraction-presets {
   display: flex;
   flex-wrap: wrap;
@@ -459,6 +514,21 @@ input:focus {
   border-radius: 10px;
   cursor: pointer;
   background: #fafbfe;
+}
+
+.completed-panel {
+  margin-top: 24px;
+}
+
+.completed-task {
+  cursor: default;
+  background: #f7f9fc;
+}
+
+.completed-marker {
+  color: #237d52;
+  font-weight: 800;
+  text-align: center;
 }
 
 .task-item.selected {

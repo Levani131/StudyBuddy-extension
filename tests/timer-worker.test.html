@@ -1,0 +1,405 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>StudyBuddy persistent timer checks</title>
+    <style>
+      body { max-width: 760px; margin: 32px auto; padding: 0 16px; font: 16px/1.5 sans-serif; }
+      .pass { color: #176b43; }
+      .fail { color: #b42318; }
+      iframe { display: none; }
+    </style>
+  </head>
+  <body>
+    <h1>Persistent timer checks</h1>
+    <p id="status" role="status">Running checks.</p>
+    <ol id="results"></ol>
+    <iframe id="worker" title="Simulated service worker"></iframe>
+    <script>
+      (function () {
+        const STORAGE_KEY = "studybuddy.runtime";
+        const ALARM_NAME = "studybuddy.timer.deadline";
+        const sharedStorage = {};
+        const sharedAlarms = {};
+        const sharedRules = [{
+          id: 77,
+          priority: 1,
+          action: { type: "block" },
+          condition: { urlFilter: "||unrelated.example^" },
+        }];
+        const checks = [];
+        const status = document.querySelector("#status");
+        const results = document.querySelector("#results");
+        const frame = document.querySelector("#worker");
+        window.clockNow = Date.UTC(2026, 0, 1, 12, 0, 0);
+        window.failNextStorageSet = false;
+        window.failNextAlarmCreate = false;
+        window.failNextBlockingUpdate = false;
+
+        function createEvent() {
+          return {
+            listeners: [],
+            addListener: function (listener) { this.listeners.push(listener); },
+            emit: function () {
+              const args = arguments;
+              this.listeners.slice().forEach(function (listener) { listener.apply(null, args); });
+            },
+          };
+        }
+
+        window.createChrome = function () {
+          return {
+            storage: {
+              local: {
+                get: function (key) {
+                  const result = {};
+                  if (Object.prototype.hasOwnProperty.call(sharedStorage, key)) result[key] = sharedStorage[key];
+                  return Promise.resolve(result);
+                },
+                set: function (values) {
+                  if (window.failNextStorageSet) {
+                    window.failNextStorageSet = false;
+                    return Promise.reject(new Error("Simulated storage failure"));
+                  }
+                  Object.keys(values).forEach(function (key) { sharedStorage[key] = values[key]; });
+                  return Promise.resolve();
+                },
+              },
+            },
+            alarms: {
+              onAlarm: createEvent(),
+              get: function (name) { return Promise.resolve(sharedAlarms[name] || null); },
+              create: function (name, info) {
+                if (window.failNextAlarmCreate) {
+                  window.failNextAlarmCreate = false;
+                  return Promise.reject(new Error("Simulated alarm failure"));
+                }
+                sharedAlarms[name] = { name: name, scheduledTime: info.when };
+                return Promise.resolve();
+              },
+              clear: function (name) {
+                const existed = Object.prototype.hasOwnProperty.call(sharedAlarms, name);
+                delete sharedAlarms[name];
+                return Promise.resolve(existed);
+              },
+            },
+            declarativeNetRequest: {
+              getDynamicRules: function () {
+                return Promise.resolve(sharedRules.map(function (rule) {
+                  return JSON.parse(JSON.stringify(rule));
+                }));
+              },
+              updateDynamicRules: function (update) {
+                if (window.failNextBlockingUpdate) {
+                  window.failNextBlockingUpdate = false;
+                  return Promise.reject(new Error("Simulated DNR failure"));
+                }
+                const removed = update.removeRuleIds || [];
+                for (let index = sharedRules.length - 1; index >= 0; index -= 1) {
+                  if (removed.indexOf(sharedRules[index].id) !== -1) sharedRules.splice(index, 1);
+                }
+                (update.addRules || []).forEach(function (rule) {
+                  sharedRules.push(JSON.parse(JSON.stringify(rule)));
+                });
+                return Promise.resolve();
+              },
+            },
+            runtime: {
+              onMessage: createEvent(),
+              onStartup: createEvent(),
+              onInstalled: createEvent(),
+            },
+          };
+        };
+
+        function assert(description, condition) {
+          if (!condition) throw new Error(description);
+          checks.push(description);
+        }
+
+        function loadWorker(reload) {
+          const loaded = new Promise(function (resolve) {
+            frame.addEventListener("load", resolve, { once: true });
+          });
+          if (reload) frame.contentWindow.location.reload();
+          else frame.src = "worker-host.html";
+          return loaded;
+        }
+
+        function send(action, payload) {
+          const api = frame.contentWindow.chrome;
+          const listener = api.runtime.onMessage.listeners[0];
+          return new Promise(function (resolve, reject) {
+            const keepAlive = listener(Object.assign({
+              studyBuddyTimer: true,
+              action: action,
+            }, payload || {}), {}, function (response) {
+              if (!response || !response.ok) reject(new Error(response && response.error || "No worker response"));
+              else resolve(response.state);
+            });
+            if (keepAlive !== true) reject(new Error("Worker did not keep the message channel open."));
+          });
+        }
+
+        async function currentState() {
+          return send("GET_STATE");
+        }
+
+        async function emitStartup() {
+          frame.contentWindow.chrome.runtime.onStartup.emit();
+          return currentState();
+        }
+
+        async function emitStartupWithoutState() {
+          frame.contentWindow.chrome.runtime.onStartup.emit();
+          await new Promise(function (resolve) { window.setTimeout(resolve, 0); });
+        }
+
+        async function emitAlarm() {
+          const alarm = sharedAlarms[ALARM_NAME] || { name: ALARM_NAME, scheduledTime: window.clockNow };
+          delete sharedAlarms[ALARM_NAME];
+          frame.contentWindow.chrome.alarms.onAlarm.emit(alarm);
+          return currentState();
+        }
+
+        function ownedRules() {
+          return sharedRules.filter(function (rule) { return rule.id >= 20000 && rule.id < 20030; });
+        }
+
+        function ruleMatchesHost(rule, host) {
+          const domain = rule.condition.urlFilter.slice(2, -1);
+          return host === domain || host.endsWith("." + domain);
+        }
+
+        async function run() {
+          await loadWorker(false);
+          let state = await send("GET_STATE", { legacy: { timer: null, progress: null, distractions: null } });
+          assert("A fresh worker initializes durable timer state", state.timer.mode === "focus" && state.progress.points === 0);
+          state = await send("IMPORT_BACKUP", {
+            backup: {
+              format: "studybuddy-backup-v1",
+              data: {
+                timer: JSON.stringify({
+                  mode: "focus",
+                  isRunning: false,
+                  remainingSeconds: 60,
+                  focusRemainingSeconds: null,
+                  endsAt: null,
+                  focusDurationMinutes: 1,
+                  subject: "Migrated subject",
+                }),
+                progress: JSON.stringify({
+                  points: 7,
+                  completedSessions: 0,
+                  focusMinutes: 0,
+                  completedBreaks: 0,
+                  takeawaysSaved: 0,
+                  sessions: [],
+                  pendingSessionId: null,
+                  achievements: [],
+                }),
+                tasks: null,
+                distractions: JSON.stringify(["study.example.com"]),
+              },
+            },
+          });
+          assert("A validated legacy backup migrates timer, progress, and domains", state.migrationPending === false && state.timer.subject === "Migrated subject" && state.progress.points === 7 && state.blockedDomains[0] === "study.example.com");
+
+          state = await send("UPDATE_BLOCKING_DOMAINS", {
+            domains: ["study.example.com", "docs.example.net"],
+          });
+          assert("Site-list edits persist without installing rules outside focus", state.blockedDomains.length === 2 && ownedRules().length === 0);
+
+          await send("UPDATE_SETTINGS", { durationMinutes: 1, subject: "Algebra" });
+          window.failNextAlarmCreate = true;
+          let alarmFailureReported = false;
+          try {
+            await send("START", { durationMinutes: 1, subject: "Algebra" });
+          } catch (error) {
+            alarmFailureReported = error.message.includes("alarm failure");
+          }
+          state = await currentState();
+          assert("Alarm scheduling failures are returned to the caller", alarmFailureReported);
+          assert("A timer does not become running when its alarm cannot be scheduled", !state.timer.isRunning && !sharedAlarms[ALARM_NAME]);
+
+          window.failNextBlockingUpdate = true;
+          let blockingFailureReported = false;
+          try {
+            await send("START", { durationMinutes: 1, subject: "Algebra" });
+          } catch (error) {
+            blockingFailureReported = error.message.includes("DNR failure");
+          }
+          state = await currentState();
+          assert("Dynamic-rule failures are reported to the caller", blockingFailureReported);
+          assert("A failed rule install leaves the timer stopped and alarm cleared", !state.timer.isRunning && !sharedAlarms[ALARM_NAME] && ownedRules().length === 0);
+
+          window.failNextStorageSet = true;
+          let storageFailureReported = false;
+          try {
+            await send("START", { durationMinutes: 1, subject: "Algebra" });
+          } catch (error) {
+            storageFailureReported = error.message.includes("storage failure");
+          }
+          state = await currentState();
+          assert("Timer storage failures are returned to the caller", storageFailureReported);
+          assert("A failed timer save rolls its alarm and blocking rules back", !state.timer.isRunning && !sharedAlarms[ALARM_NAME] && ownedRules().length === 0);
+
+          state = await send("START", { durationMinutes: 1, subject: "Algebra" });
+          assert("Start stores an absolute deadline and creates an alarm", state.timer.isRunning && sharedAlarms[ALARM_NAME].scheduledTime === state.timer.endsAt);
+          assert("Starting focus installs only StudyBuddy-owned rules", ownedRules().length === 2 && sharedRules.some(function (rule) { return rule.id === 77; }));
+          const selectedRule = ownedRules().filter(function (rule) {
+            return rule.condition.urlFilter === "||study.example.com^";
+          })[0];
+          assert("A selected domain and its subdomains match, without matching look-alikes or unlisted sites",
+            ruleMatchesHost(selectedRule, "study.example.com") &&
+            ruleMatchesHost(selectedRule, "notes.study.example.com") &&
+            !ruleMatchesHost(selectedRule, "study.example.com.attacker.test") &&
+            !ruleMatchesHost(selectedRule, "study.example.company") &&
+            !ruleMatchesHost(selectedRule, "unlisted.example.org"));
+
+          state = await send("UPDATE_BLOCKING_DOMAINS", {
+            domains: ["study.example.com", "videos.example.net"],
+          });
+          assert("Editing the selected list during focus immediately reconciles rules",
+            state.blockedDomains[1] === "videos.example.net" &&
+            ownedRules().some(function (rule) { return rule.condition.urlFilter === "||videos.example.net^"; }) &&
+            !ownedRules().some(function (rule) { return rule.condition.urlFilter === "||docs.example.net^"; }));
+          window.failNextStorageSet = true;
+          let listStorageFailureReported = false;
+          try {
+            await send("UPDATE_BLOCKING_DOMAINS", {
+              domains: ["study.example.com", "temporary.example.org"],
+            });
+          } catch (error) {
+            listStorageFailureReported = error.message.includes("storage failure");
+          }
+          state = await currentState();
+          assert("A failed list save reports the storage error and restores the previous rules",
+            listStorageFailureReported && state.blockedDomains[1] === "videos.example.net" &&
+            ownedRules().some(function (rule) { return rule.condition.urlFilter === "||videos.example.net^"; }) &&
+            !ownedRules().some(function (rule) { return rule.condition.urlFilter === "||temporary.example.org^"; }));
+          state = await send("UPDATE_BLOCKING_DOMAINS", { domains: ["study.example.com"] });
+          assert("Removing a selected domain during focus immediately removes its rule",
+            state.blockedDomains.length === 1 && ownedRules().length === 1 &&
+            ownedRules()[0].condition.urlFilter === "||study.example.com^");
+          const rulesBeforeInvalidEdit = JSON.stringify(ownedRules());
+          let invalidDomainReported = false;
+          try {
+            await send("UPDATE_BLOCKING_DOMAINS", { domains: ["bad domain"] });
+          } catch (error) {
+            invalidDomainReported = error.message.includes("invalid domain");
+          }
+          state = await currentState();
+          assert("Invalid domain edits are rejected without changing the saved list or rules",
+            invalidDomainReported && state.blockedDomains.length === 1 &&
+            state.blockedDomains[0] === "study.example.com" &&
+            JSON.stringify(ownedRules()) === rulesBeforeInvalidEdit);
+
+          window.clockNow += 20000;
+          state = await send("PAUSE");
+          assert("Pause persists the remaining duration and clears the deadline alarm", !state.timer.isRunning && state.timer.remainingSeconds === 40 && !sharedAlarms[ALARM_NAME]);
+          assert("Pausing focus releases only StudyBuddy's rules", ownedRules().length === 0 && sharedRules.some(function (rule) { return rule.id === 77; }));
+
+          state = await send("START");
+          assert("Resume uses the paused remainder to set a new deadline", state.timer.isRunning && state.timer.endsAt === window.clockNow + 40000);
+          assert("Resuming focus reinstalls selected rules", ownedRules().length === 1);
+
+          state = await send("RESET", { durationMinutes: 1, subject: "Algebra" });
+          assert("Reset stops the timer and restores its configured duration", !state.timer.isRunning && state.timer.remainingSeconds === 60 && !sharedAlarms[ALARM_NAME]);
+          assert("Reset removes the blocking rules without touching unrelated rules", ownedRules().length === 0 && sharedRules.some(function (rule) { return rule.id === 77; }));
+
+          await send("START", { durationMinutes: 1, subject: "Algebra" });
+          await loadWorker(true);
+          state = await emitStartup();
+          assert("A newly created worker restores a running timer after worker termination", state.timer.isRunning && sharedAlarms[ALARM_NAME]);
+          assert("Startup reconciliation restores focus rules after worker termination", ownedRules().length === 1);
+
+          window.clockNow = state.timer.endsAt + 5000;
+          state = await emitAlarm();
+          assert("A delayed alarm reconciles completion using the deadline", !state.timer.isRunning && state.progress.completedSessions === 1);
+          assert("Focus expiry releases StudyBuddy's rules", ownedRules().length === 0);
+          assert("Focus completion and its first achievement award once", state.progress.points === 22 && state.progress.sessions.length === 1);
+
+          frame.contentWindow.chrome.alarms.onAlarm.emit({ name: ALARM_NAME, scheduledTime: window.clockNow });
+          state = await currentState();
+          assert("A duplicate completion alarm does not award points or sessions twice", state.progress.points === 22 && state.progress.sessions.length === 1);
+
+          await loadWorker(true);
+          state = await currentState();
+          assert("Reopening the worker restores completed timer and reward state", state.progress.completedSessions === 1 && state.progress.points === 22);
+
+          await send("START", { durationMinutes: 1, subject: "Algebra" });
+          window.clockNow += 15000;
+          state = await send("START_BREAK");
+          assert("Starting a break preserves the remaining focus time", state.timer.mode === "break" && state.timer.focusRemainingSeconds === 45);
+          assert("Starting a break releases focus rules", ownedRules().length === 0);
+
+          window.clockNow += 30000;
+          state = await send("PAUSE");
+          assert("The break can be paused with its remaining time saved", !state.timer.isRunning && state.timer.remainingSeconds === 270);
+
+          state = await send("START");
+          assert("Resuming a break keeps break mode and its remaining duration", state.timer.mode === "break" && state.timer.isRunning && state.timer.endsAt === window.clockNow + 270000);
+
+          window.clockNow = state.timer.endsAt + 1000;
+          state = await emitAlarm();
+          assert("Break completion resumes the paused focus remainder", state.timer.mode === "focus" && !state.timer.isRunning && state.timer.remainingSeconds === 45);
+          assert("The completed break is counted exactly once", state.progress.completedBreaks === 1);
+
+          await send("START", { durationMinutes: 1, subject: "Algebra" });
+          assert("Focus rules are active before simulated browser restart", ownedRules().length === 1);
+          await loadWorker(true);
+          window.clockNow = sharedAlarms[ALARM_NAME].scheduledTime + 60000;
+          state = await emitStartup();
+          assert("Sleep/wake reconciliation counts elapsed wall-clock time", !state.timer.isRunning && state.progress.completedSessions === 2);
+          assert("Startup reconciliation removes rules after sleep-time expiry", ownedRules().length === 0);
+
+          state = await send("START", { durationMinutes: 1, subject: "Algebra" });
+          delete sharedAlarms[ALARM_NAME];
+          await loadWorker(true);
+          window.clockNow = state.timer.endsAt + 60000;
+          state = await emitStartup();
+          assert("Browser-startup reconciliation completes an expired timer if its alarm is missing", !state.timer.isRunning && state.progress.completedSessions === 3);
+          assert("Startup reconciliation does not duplicate prior reward events", state.progress.points === 42 && state.progress.sessions.length === 3);
+
+          delete sharedStorage[STORAGE_KEY];
+          sharedRules.push({
+            id: 20029,
+            priority: 1,
+            action: { type: "block" },
+            condition: { urlFilter: "||stale.example^" },
+          });
+          await loadWorker(true);
+          await emitStartupWithoutState();
+          assert("Startup removes stale StudyBuddy rules when no timer state exists",
+            ownedRules().length === 0 && sharedRules.some(function (rule) { return rule.id === 77; }));
+        }
+
+        run().then(function () {
+          checks.forEach(function (description) {
+            const item = document.createElement("li");
+            item.className = "pass";
+            item.textContent = "PASS: " + description;
+            results.append(item);
+          });
+          status.textContent = "Passed " + checks.length + " persistent timer checks (mock Chrome APIs).";
+          status.className = "pass";
+        }).catch(function (error) {
+          checks.forEach(function (description) {
+            const item = document.createElement("li");
+            item.className = "pass";
+            item.textContent = "PASS: " + description;
+            results.append(item);
+          });
+          const failure = document.createElement("li");
+          failure.className = "fail";
+          failure.textContent = "FAIL: " + error.message;
+          results.append(failure);
+          status.textContent = "Persistent timer checks failed.";
+          status.className = "fail";
+        });
+      })();
+    </script>
+  </body>
+</html>

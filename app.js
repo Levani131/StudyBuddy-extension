@@ -5,19 +5,16 @@
   const DISTRACTION_STORAGE_KEY = "studybuddy.distractions";
   const MAX_TASKS = 3;
   const MAX_DISTRACTIONS = 30;
-  const MAX_LEARNING_WINS = 50;
-  const DEFAULT_DURATION_MINUTES = 60;
-  const MAX_DURATION_MINUTES = 180;
-  const BREAK_DURATION_SECONDS = 5 * 60;
-  const FOCUS_POINTS = 10;
-
-  const ACHIEVEMENTS = [
-    { id: "first-session", name: "First Focus", description: "Complete your first focus session", bonus: 5 },
-    { id: "five-sessions", name: "Focus Regular", description: "Complete 5 focus sessions", bonus: 15 },
-    { id: "hour-of-focus", name: "Hour of Power", description: "Focus for 60 minutes in total", bonus: 20 },
-    { id: "three-breaks", name: "Balance Keeper", description: "Complete 3 five-minute breaks", bonus: 10 },
-    { id: "five-takeaways", name: "Curious Mind", description: "Save 5 learning takeaways", bonus: 15 },
-  ];
+  const TIMER_CONFIG = StudyBuddyTimerConfig;
+  const MAX_LEARNING_WINS = TIMER_CONFIG.maxLearningWins;
+  const DEFAULT_DURATION_MINUTES = TIMER_CONFIG.defaultDurationMinutes;
+  const MAX_DURATION_MINUTES = TIMER_CONFIG.maxDurationMinutes;
+  const BREAK_DURATION_SECONDS = TIMER_CONFIG.breakDurationSeconds;
+  const FOCUS_POINTS = TIMER_CONFIG.focusPoints;
+  const ACHIEVEMENTS = TIMER_CONFIG.achievements;
+  const hasBackgroundTimer = typeof chrome !== "undefined" &&
+    chrome.runtime && typeof chrome.runtime.sendMessage === "function" &&
+    typeof chrome.runtime.id === "string";
 
   const form = document.querySelector("#task-form");
   const titleInput = document.querySelector("#task-title");
@@ -26,6 +23,9 @@
   const taskList = document.querySelector("#task-list");
   const emptyState = document.querySelector("#empty-state");
   const taskCount = document.querySelector("#task-count");
+  const completedSection = document.querySelector("#completed-section");
+  const completedList = document.querySelector("#completed-list");
+  const completedCount = document.querySelector("#completed-count");
   const completeButton = document.querySelector("#complete-button");
   const tomorrowButton = document.querySelector("#tomorrow-button");
   const subjectInput = document.querySelector("#study-subject");
@@ -36,6 +36,11 @@
   const timerStartButton = document.querySelector("#timer-start");
   const timerResetButton = document.querySelector("#timer-reset");
   const breakStartButton = document.querySelector("#break-start");
+  const migrationPanel = document.querySelector("#legacy-migration");
+  const migrationForm = document.querySelector("#migration-form");
+  const migrationFile = document.querySelector("#migration-file");
+  const migrationError = document.querySelector("#migration-error");
+  const migrationSkipButton = document.querySelector("#migration-skip");
   const pointsTotal = document.querySelector("#points-total");
   const achievementCount = document.querySelector("#achievement-count");
   const achievementList = document.querySelector("#achievement-list");
@@ -49,17 +54,36 @@
   const distractionForm = document.querySelector("#distraction-form");
   const distractionDomainInput = document.querySelector("#distraction-domain");
   const distractionError = document.querySelector("#distraction-error");
+  const blockingStatus = document.querySelector("#blocking-status");
+  const blockingError = document.querySelector("#blocking-error");
   const distractionList = document.querySelector("#distraction-list");
   const distractionCount = document.querySelector("#distraction-count");
   const distractionEmpty = document.querySelector("#distraction-empty");
   const presetButtons = document.querySelectorAll(".preset-button");
 
-  let tasks = loadTasks();
+  migrationPanel.hidden = !hasBackgroundTimer;
+
+  let taskState;
+  let taskStorageError = "";
+  try {
+    taskState = loadTaskState();
+  } catch (error) {
+    taskState = { active: [], completed: [] };
+    taskStorageError = "Saved priorities could not be read. They have not been changed; check browser storage before continuing.";
+  }
+  let tasks = taskState.active;
+  let completedTasks = taskState.completed;
   let progress = loadProgress();
   let timer = loadTimer();
+  let distractionStorageError = false;
   let distractions = loadDistractions();
   let selectedId = null;
   let ticker = null;
+  let backgroundTimerReady = !hasBackgroundTimer;
+  let backgroundMigrationPending = hasBackgroundTimer;
+  let backgroundStateLoaded = false;
+  let settingsSaveTimeout = null;
+  let distractionUpdatePending = false;
 
   dateInput.value = toIsoDate(new Date());
 
@@ -67,11 +91,16 @@
     event.preventDefault();
     formError.textContent = "";
 
+    if (taskStorageError) {
+      formError.textContent = taskStorageError;
+      return;
+    }
+
     const title = titleInput.value.trim();
     const date = dateInput.value;
 
-    if (!title || !date) {
-      formError.textContent = "Enter both a task and a due date.";
+    if (!title || title.length > 80 || !isValidTaskDate(date)) {
+      formError.textContent = "Enter a task of up to 80 characters and a valid due date.";
       return;
     }
 
@@ -80,13 +109,16 @@
       return;
     }
 
-    tasks.push({
-      id: String(Date.now()),
-      title: title,
-      date: date,
-    });
+    const nextState = {
+      active: tasks.concat({
+        id: createTaskId(),
+        title: title,
+        date: date,
+      }),
+      completed: completedTasks,
+    };
 
-    saveTasks();
+    if (!saveTaskState(nextState)) return;
     form.reset();
     dateInput.value = toIsoDate(new Date());
     titleInput.focus();
@@ -101,27 +133,48 @@
   });
 
   completeButton.addEventListener("click", function () {
+    if (taskStorageError) {
+      formError.textContent = taskStorageError;
+      return;
+    }
     if (!selectedId) {
       formError.textContent = "Select a task before marking it complete.";
       return;
     }
 
-    tasks = tasks.filter(function (task) {
-      return task.id !== selectedId;
-    });
+    const task = tasks.find(function (item) { return item.id === selectedId; });
+    if (!task) {
+      selectedId = null;
+      formError.textContent = "That priority is no longer active. Select an active priority and try again.";
+      render();
+      return;
+    }
+    const nextState = {
+      active: tasks.filter(function (item) { return item.id !== selectedId; }),
+      completed: [{
+        id: task.id,
+        title: task.title,
+        date: task.date,
+        completedAt: new Date().toISOString(),
+      }].concat(completedTasks),
+    };
+    if (!saveTaskState(nextState)) return;
     selectedId = null;
     formError.textContent = "";
-    saveTasks();
     render();
   });
 
   tomorrowButton.addEventListener("click", function () {
+    if (taskStorageError) {
+      formError.textContent = taskStorageError;
+      return;
+    }
     if (!selectedId) {
       formError.textContent = "Select a task before moving it.";
       return;
     }
 
-    tasks = tasks.map(function (task) {
+    const nextTasks = tasks.map(function (task) {
       if (task.id !== selectedId) return task;
 
       const date = new Date(task.date + "T12:00:00");
@@ -129,9 +182,9 @@
       return Object.assign({}, task, { date: toIsoDate(date) });
     });
 
+    if (!saveTaskState({ active: nextTasks, completed: completedTasks })) return;
     selectedId = null;
     formError.textContent = "";
-    saveTasks();
     render();
   });
 
@@ -143,6 +196,17 @@
     if (!note) {
       reflectionNote.setCustomValidity("Write a short takeaway before saving.");
       reflectionNote.reportValidity();
+      return;
+    }
+
+    if (hasBackgroundTimer) {
+      requestBackgroundTimer("SAVE_TAKEAWAY", { note: note }).then(function (state) {
+        if (!state) return;
+        reflectionNote.value = "";
+        timerStatus.textContent = "Learning win saved for " + session.subject + ".";
+        renderProgress();
+        renderLearningWins();
+      });
       return;
     }
 
@@ -171,6 +235,15 @@
   reflectionSkipButton.addEventListener("click", function () {
     const session = findPendingSession();
     if (!session) return;
+    if (hasBackgroundTimer) {
+      requestBackgroundTimer("SKIP_TAKEAWAY").then(function (state) {
+        if (!state) return;
+        timerStatus.textContent = "Session saved. You can add a takeaway next time.";
+        renderProgress();
+        renderLearningWins();
+      });
+      return;
+    }
     session.takeaway = "";
     progress.pendingSessionId = null;
     saveProgress();
@@ -191,13 +264,12 @@
 
   distractionList.addEventListener("click", function (event) {
     const button = event.target.closest("button[data-domain]");
-    if (!button) return;
-    distractions = distractions.filter(function (domain) {
+    if (!button || distractionUpdatePending) return;
+    const next = distractions.filter(function (domain) {
       return domain !== button.dataset.domain;
     });
-    saveDistractions();
     distractionError.textContent = "";
-    renderDistractions();
+    commitDistractions(next);
   });
 
   durationInput.addEventListener("change", function () {
@@ -206,7 +278,8 @@
     if (!timer.isRunning && timer.mode === "focus") {
       timer.remainingSeconds = duration * 60;
       timer.focusDurationMinutes = duration;
-      saveTimer();
+      if (hasBackgroundTimer) saveBackgroundTimerSettings();
+      else saveTimer();
       renderTimer();
     }
   });
@@ -214,12 +287,25 @@
   subjectInput.addEventListener("input", function () {
     if (!timer.isRunning && timer.mode === "focus") {
       timer.subject = subjectInput.value.trim();
-      saveTimer();
+      if (hasBackgroundTimer) saveBackgroundTimerSettings();
+      else saveTimer();
       renderTimer();
     }
   });
 
   timerStartButton.addEventListener("click", function () {
+    if (hasBackgroundTimer) {
+      if (!backgroundTimerReady) {
+        timerStatus.textContent = "The persistent timer is still loading.";
+        return;
+      }
+      requestBackgroundTimer(timer.isRunning ? "PAUSE" : "START", {
+        durationMinutes: getDurationMinutes(),
+        subject: subjectInput.value.trim(),
+      });
+      return;
+    }
+
     if (timer.isRunning) {
       pauseTimer();
       return;
@@ -236,6 +322,14 @@
   });
 
   timerResetButton.addEventListener("click", function () {
+    if (hasBackgroundTimer) {
+      requestBackgroundTimer("RESET", {
+        durationMinutes: getDurationMinutes(),
+        subject: subjectInput.value.trim(),
+      });
+      return;
+    }
+
     stopTicker();
     timer = {
       mode: "focus",
@@ -251,6 +345,11 @@
   });
 
   breakStartButton.addEventListener("click", function () {
+    if (hasBackgroundTimer) {
+      requestBackgroundTimer("START_BREAK", { subject: subjectInput.value.trim() });
+      return;
+    }
+
     const focusRemaining = timer.mode === "focus"
       ? getRemainingSeconds()
       : timer.focusRemainingSeconds;
@@ -267,6 +366,26 @@
     saveTimer();
     startTicker();
     renderTimer();
+  });
+
+  migrationForm.addEventListener("submit", function (event) {
+    event.preventDefault();
+    migrationError.textContent = "";
+    const file = migrationFile.files && migrationFile.files[0];
+    if (!file) {
+      migrationError.textContent = "Choose a StudyBuddy backup file first.";
+      return;
+    }
+
+    importLegacyBackup(file).catch(function (error) {
+      migrationError.textContent = "Could not import the backup: " + error.message;
+    });
+  });
+
+  migrationSkipButton.addEventListener("click", function () {
+    requestBackgroundTimer("DISMISS_MIGRATION").then(function (state) {
+      if (state) migrationPanel.hidden = true;
+    });
   });
 
   function render() {
@@ -305,11 +424,44 @@
     });
 
     taskCount.textContent = tasks.length + " / " + MAX_TASKS;
-    emptyState.hidden = tasks.length !== 0;
-    tomorrowButton.disabled = !selectedId;
+    emptyState.hidden = Boolean(taskStorageError) || tasks.length !== 0;
+    tomorrowButton.disabled = Boolean(taskStorageError) || !selectedId;
+    completeButton.disabled = Boolean(taskStorageError);
+    form.querySelectorAll("input, button").forEach(function (control) {
+      control.disabled = Boolean(taskStorageError);
+    });
+    if (taskStorageError) formError.textContent = taskStorageError;
+    renderCompletedTasks();
     renderTimer();
     renderProgress();
     renderLearningWins();
+  }
+
+  function renderCompletedTasks() {
+    completedList.replaceChildren();
+    completedTasks.forEach(function (task) {
+      const item = document.createElement("li");
+      item.className = "task-item completed-task";
+
+      const marker = document.createElement("span");
+      marker.className = "completed-marker";
+      marker.setAttribute("aria-label", "Completed");
+      marker.textContent = "✓";
+
+      const title = document.createElement("span");
+      title.className = "task-title";
+      title.textContent = task.title;
+
+      const date = document.createElement("time");
+      date.className = "task-date";
+      date.dateTime = task.completedAt;
+      date.textContent = "Completed " + formatSessionDate(task.completedAt);
+
+      item.append(marker, title, date);
+      completedList.append(item);
+    });
+    completedCount.textContent = completedTasks.length + " completed";
+    completedSection.hidden = completedTasks.length === 0;
   }
 
   function getDurationMinutes() {
@@ -474,10 +626,183 @@
         : remaining === 0
           ? "Start again"
           : "Start focus";
-    timerStartButton.disabled = remaining === 0 && timer.mode === "break";
-    subjectInput.disabled = timer.mode === "break" || timer.isRunning;
-    durationInput.disabled = timer.mode === "break" || timer.isRunning;
-    breakStartButton.disabled = timer.mode === "break";
+    timerStartButton.disabled = !backgroundTimerReady || backgroundMigrationPending ||
+      (remaining === 0 && timer.mode === "break");
+    timerResetButton.disabled = !backgroundTimerReady || backgroundMigrationPending;
+    subjectInput.disabled = backgroundMigrationPending || timer.mode === "break" || timer.isRunning;
+    durationInput.disabled = backgroundMigrationPending || timer.mode === "break" || timer.isRunning;
+    breakStartButton.disabled = !backgroundTimerReady || backgroundMigrationPending || timer.mode === "break";
+  }
+
+  function applyBackgroundTimerState(state, action) {
+    if (!state || !state.timer || !state.progress) {
+      timerStatus.textContent = "The persistent timer returned an invalid state.";
+      blockingError.textContent = "The extension returned an invalid site-blocking state.";
+      return;
+    }
+    const focusCompleted = action !== "IMPORT_BACKUP" && backgroundStateLoaded &&
+      state.progress.completedSessions > progress.completedSessions;
+    const breakCompleted = action !== "IMPORT_BACKUP" && backgroundStateLoaded &&
+      state.progress.completedBreaks > progress.completedBreaks;
+    const restoredPendingSession = !backgroundStateLoaded &&
+      Boolean(state.progress.pendingSessionId) &&
+      state.timer.mode === "focus" &&
+      !state.timer.isRunning;
+    timer = state.timer;
+    progress = state.progress;
+    backgroundTimerReady = true;
+    blockingError.textContent = "";
+    if (Array.isArray(state.blockedDomains)) {
+      distractionStorageError = false;
+      distractionError.textContent = "";
+      distractions = state.blockedDomains.slice();
+      try {
+        const serialized = JSON.stringify(distractions);
+        if (localStorage.getItem(DISTRACTION_STORAGE_KEY) !== serialized) {
+          localStorage.setItem(DISTRACTION_STORAGE_KEY, serialized);
+        }
+      } catch (error) {
+        blockingError.textContent = "The extension saved the site list, but this page could not cache it: " + error.message;
+      }
+      renderDistractions();
+    }
+    backgroundMigrationPending = state.migrationPending === true;
+    backgroundStateLoaded = true;
+    migrationPanel.hidden = state.migrationPending !== true;
+    if (timer.focusDurationMinutes) durationInput.value = String(timer.focusDurationMinutes);
+    subjectInput.value = timer.subject || "";
+    renderTimer();
+    renderBlockingStatus();
+    renderProgress();
+    renderLearningWins();
+    if (focusCompleted) timerStatus.textContent = "Focus session complete! You earned " + FOCUS_POINTS + " points.";
+    else if (breakCompleted) timerStatus.textContent = "Break complete. Ready to focus again?";
+    else if (restoredPendingSession) timerStatus.textContent = "Your focus session completed while StudyBuddy was closed.";
+  }
+
+  async function importLegacyBackup(file) {
+    const backup = JSON.parse(await file.text());
+    if (!backup || backup.format !== "studybuddy-backup-v1" ||
+      !backup.data || typeof backup.data !== "object") {
+      throw new Error("This is not a valid StudyBuddy backup.");
+    }
+
+    const importedTasks = validateImportedTasks(backup.data.tasks);
+    const importedDistractions = validateImportedDistractions(backup.data.distractions);
+    const keys = [STORAGE_KEY, DISTRACTION_STORAGE_KEY];
+    const previous = {};
+    keys.forEach(function (key) { previous[key] = localStorage.getItem(key); });
+
+    try {
+      if (importedTasks === null) localStorage.removeItem(STORAGE_KEY);
+      else localStorage.setItem(STORAGE_KEY, JSON.stringify(importedTasks));
+      if (importedDistractions === null) localStorage.removeItem(DISTRACTION_STORAGE_KEY);
+      else localStorage.setItem(DISTRACTION_STORAGE_KEY, JSON.stringify(importedDistractions));
+    } catch (error) {
+      restoreLocalData(previous);
+      throw new Error("Browser storage rejected imported tasks or distractions: " + error.message);
+    }
+
+    const state = await requestBackgroundTimer("IMPORT_BACKUP", { backup: backup });
+    if (!state) {
+      restoreLocalData(previous);
+      throw new Error(timerStatus.textContent.replace(/^Persistent timer error:\s*/, ""));
+    }
+    window.location.reload();
+  }
+
+  function validateImportedTasks(raw) {
+    if (raw === null || raw === undefined) return null;
+    if (typeof raw !== "string") throw new Error("The backup task data is invalid.");
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      if (!parsed.every(isValidStoredTask)) throw new Error("The backup contains invalid tasks.");
+      return { version: 2, active: parsed, completed: [] };
+    }
+    if (!parsed || parsed.version !== 2 ||
+      !Array.isArray(parsed.active) ||
+      !Array.isArray(parsed.completed) ||
+      !parsed.active.every(isValidStoredTask) ||
+      !parsed.completed.every(isValidCompletedTask)) {
+      throw new Error("The backup contains invalid tasks.");
+    }
+    return parsed;
+  }
+
+  function validateImportedDistractions(raw) {
+    if (raw === null || raw === undefined) return null;
+    if (typeof raw !== "string") throw new Error("The backup distraction data is invalid.");
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed) || !parsed.every(function (domain) { return typeof domain === "string"; })) {
+      throw new Error("The backup contains invalid distractions.");
+    }
+    return parsed;
+  }
+
+  function restoreLocalData(previous) {
+    try {
+      Object.keys(previous).forEach(function (key) {
+        if (previous[key] === null) localStorage.removeItem(key);
+        else localStorage.setItem(key, previous[key]);
+      });
+    } catch (error) {
+      throw new Error("Rollback failed; check browser storage before continuing: " + error.message);
+    }
+  }
+
+  function requestBackgroundTimer(action, payload) {
+    const message = Object.assign({
+      studyBuddyTimer: true,
+      action: action,
+    }, payload || {});
+    if (action === "GET_STATE") {
+      try {
+        message.legacy = {
+          timer: localStorage.getItem(TIMER_STORAGE_KEY),
+          progress: localStorage.getItem(PROGRESS_STORAGE_KEY),
+          distractions: localStorage.getItem(DISTRACTION_STORAGE_KEY),
+        };
+      } catch (error) {
+        timerStatus.textContent = "Could not read the previous timer data for migration.";
+        blockingError.textContent = "Could not read the saved site list for migration: " + error.message;
+        return Promise.resolve(null);
+      }
+    }
+
+    let response;
+    try {
+      response = chrome.runtime.sendMessage(message);
+    } catch (error) {
+      timerStatus.textContent = "Could not contact the persistent timer: " + error.message;
+      blockingError.textContent = "Could not synchronize website blocking: " + error.message;
+      return Promise.resolve(null);
+    }
+    return Promise.resolve(response).then(function (result) {
+      if (!result || result.ok !== true) {
+        throw new Error(result && result.error ? result.error : "The persistent timer did not respond.");
+      }
+      applyBackgroundTimerState(result.state, action);
+      return result.state;
+    }).catch(function (error) {
+      timerStatus.textContent = "Persistent timer error: " + error.message;
+      blockingError.textContent = "Website-blocking state could not be synchronized: " + error.message;
+      return null;
+    });
+  }
+
+  function saveBackgroundTimerSettings() {
+    if (settingsSaveTimeout !== null) window.clearTimeout(settingsSaveTimeout);
+    settingsSaveTimeout = window.setTimeout(function () {
+      settingsSaveTimeout = null;
+      requestBackgroundTimer("UPDATE_SETTINGS", {
+        durationMinutes: getDurationMinutes(),
+        subject: subjectInput.value.trim(),
+      });
+    }, 250);
+  }
+
+  function refreshBackgroundTimer() {
+    if (hasBackgroundTimer) requestBackgroundTimer("GET_STATE");
   }
 
   function renderProgress() {
@@ -543,6 +868,7 @@
   }
 
   function addDistraction(value) {
+    if (distractionUpdatePending) return;
     distractionError.textContent = "";
     const domain = normalizeDomain(value);
     if (!domain) {
@@ -560,30 +886,83 @@
       return;
     }
 
-    distractions.push(domain);
-    saveDistractions();
-    distractionDomainInput.value = "";
-    renderDistractions();
+    commitDistractions(distractions.concat(domain));
   }
 
   function normalizeDomain(value) {
-    const input = value.trim();
-    if (!input || /\s/.test(input)) return null;
+    return StudyBuddyDomainUtils.normalizeDomain(value);
+  }
 
-    const hasProtocol = /^[a-z][a-z\d+.-]*:\/\//i.test(input);
-    if (hasProtocol && !/^https?:\/\//i.test(input)) return null;
-
-    try {
-      const url = new URL(hasProtocol ? input : "https://" + input);
-      if (url.protocol !== "https:" && url.protocol !== "http:") return null;
-      if (url.username || url.password) return null;
-
-      const domain = url.hostname.toLowerCase().replace(/^www\./, "");
-      const validDomain = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
-      return validDomain.test(domain) ? domain : null;
-    } catch (error) {
-      return null;
+  function commitDistractions(next) {
+    if (hasBackgroundTimer && !backgroundTimerReady) {
+      distractionError.textContent = "Wait for the extension to load its saved site list before editing.";
+      return;
     }
+    if (hasBackgroundTimer) {
+      distractionUpdatePending = true;
+      setDistractionControlsDisabled(true);
+      requestBackgroundTimer("UPDATE_BLOCKING_DOMAINS", { domains: next }).then(function (state) {
+        distractionUpdatePending = false;
+        setDistractionControlsDisabled(false);
+        if (!state) return;
+        distractionError.textContent = "";
+        distractionDomainInput.value = "";
+      });
+      return;
+    }
+
+    if (distractionStorageError) {
+      distractionError.textContent = "The saved site list could not be read, so it has not been changed.";
+      return;
+    }
+    const previous = distractions;
+    try {
+      distractions = next;
+      saveDistractions();
+      distractionError.textContent = "";
+      distractionDomainInput.value = "";
+    } catch (error) {
+      distractions = previous;
+      distractionError.textContent = "The site list could not be saved: " + error.message;
+    }
+    renderDistractions();
+    renderBlockingStatus();
+  }
+
+  function setDistractionControlsDisabled(disabled) {
+    distractionDomainInput.disabled = disabled;
+    distractionForm.querySelector("button[type='submit']").disabled = disabled;
+    presetButtons.forEach(function (button) { button.disabled = disabled || distractions.indexOf(button.dataset.domain) !== -1; });
+    distractionList.querySelectorAll("button[data-domain]").forEach(function (button) {
+      button.disabled = disabled;
+    });
+  }
+
+  function renderBlockingStatus() {
+    if (!hasBackgroundTimer) {
+      blockingStatus.textContent = "Standalone mode only saves this list as a reminder; install the extension to block sites.";
+      return;
+    }
+    if (!backgroundTimerReady) {
+      blockingStatus.textContent = "Checking the saved timer and site-blocking rules...";
+      return;
+    }
+    if (timer.mode === "focus" && timer.isRunning) {
+      blockingStatus.textContent = distractions.length
+        ? "Blocking " + distractions.length + " selected domain" + (distractions.length === 1 ? "" : "s") +
+          " and their subdomains during focus."
+        : "Focus is running; no sites are selected to block.";
+      return;
+    }
+    if (timer.mode === "break") {
+      blockingStatus.textContent = "Sites are allowed during breaks.";
+      return;
+    }
+    if (timer.mode === "focus" && timer.remainingSeconds > 0) {
+      blockingStatus.textContent = "Sites are allowed while focus is paused.";
+      return;
+    }
+    blockingStatus.textContent = "Sites are allowed. Blocking starts when focus is running.";
   }
 
   function renderDistractions() {
@@ -619,17 +998,79 @@
     });
   }
 
-  function loadTasks() {
+  function loadTaskState() {
+    const stored = localStorage.getItem(STORAGE_KEY);
+    if (stored === null) return { active: [], completed: [] };
+
+    let parsed;
     try {
-      const parsed = JSON.parse(localStorage.getItem(STORAGE_KEY));
-      return Array.isArray(parsed) ? parsed.slice(0, MAX_TASKS) : [];
+      parsed = JSON.parse(stored);
     } catch (error) {
-      return [];
+      throw new Error("Saved priorities are not valid JSON.");
     }
+
+    if (Array.isArray(parsed)) {
+      if (!parsed.every(isValidStoredTask)) {
+        throw new Error("Saved priorities contain invalid task data.");
+      }
+      return { active: parsed, completed: [] };
+    }
+
+    if (!parsed || parsed.version !== 2 ||
+      !Array.isArray(parsed.active) ||
+      !Array.isArray(parsed.completed) ||
+      !parsed.active.every(isValidStoredTask) ||
+      !parsed.completed.every(isValidCompletedTask)) {
+      throw new Error("Saved priorities contain an unsupported or invalid format.");
+    }
+    return { active: parsed.active, completed: parsed.completed };
   }
 
-  function saveTasks() {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(tasks));
+  function isValidStoredTask(task) {
+    return Boolean(task) &&
+      typeof task.id === "string" &&
+      typeof task.title === "string" &&
+      task.title.trim().length > 0 &&
+      task.title.length <= 80 &&
+      isValidTaskDate(task.date);
+  }
+
+  function isValidCompletedTask(task) {
+    return isValidStoredTask(task) &&
+      typeof task.completedAt === "string" &&
+      Number.isFinite(Date.parse(task.completedAt));
+  }
+
+  function saveTaskState(nextState) {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({
+        version: 2,
+        active: nextState.active,
+        completed: nextState.completed,
+      }));
+    } catch (error) {
+      formError.textContent = "Could not save this priority. Your current list is unchanged; check browser storage and try again.";
+      return false;
+    }
+    taskState = nextState;
+    tasks = taskState.active;
+    completedTasks = taskState.completed;
+    return true;
+  }
+
+  function createTaskId() {
+    let id;
+    do {
+      id = String(Date.now()) + "-" + Math.random().toString(36).slice(2);
+    } while (tasks.some(function (task) { return task.id === id; }) ||
+      completedTasks.some(function (task) { return task.id === id; }));
+    return id;
+  }
+
+  function isValidTaskDate(value) {
+    if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+    const date = new Date(value + "T12:00:00");
+    return Number.isFinite(date.getTime()) && toIsoDate(date) === value;
   }
 
   function loadProgress() {
@@ -687,16 +1128,20 @@
 
   function loadDistractions() {
     try {
-      const saved = JSON.parse(localStorage.getItem(DISTRACTION_STORAGE_KEY));
-      if (!Array.isArray(saved)) return [];
-      return saved
-        .filter(function (domain) { return typeof domain === "string"; })
-        .map(normalizeDomain)
-        .filter(function (domain, index, list) {
-          return domain !== null && list.indexOf(domain) === index;
-        })
-        .slice(0, MAX_DISTRACTIONS);
+      const raw = localStorage.getItem(DISTRACTION_STORAGE_KEY);
+      if (raw === null) return [];
+      const saved = JSON.parse(raw);
+      if (!Array.isArray(saved)) throw new Error("The saved data is not a list.");
+      const normalized = [];
+      saved.slice(0, MAX_DISTRACTIONS).forEach(function (value) {
+        const domain = normalizeDomain(value);
+        if (!domain) throw new Error("The saved list contains an invalid domain.");
+        if (normalized.indexOf(domain) === -1) normalized.push(domain);
+      });
+      return normalized;
     } catch (error) {
+      distractionStorageError = true;
+      distractionError.textContent = "Saved sites could not be read and have not been changed: " + error.message;
       return [];
     }
   }
@@ -759,9 +1204,20 @@
   if (timer.focusDurationMinutes) durationInput.value = String(timer.focusDurationMinutes);
   if (timer.subject) subjectInput.value = timer.subject;
   renderDistractions();
-  if (timer.isRunning) {
-    if (getRemainingSeconds() === 0) finishTimer();
-    else startTicker();
+  renderBlockingStatus();
+  if (hasBackgroundTimer) {
+    render();
+    refreshBackgroundTimer();
+    window.setInterval(refreshBackgroundTimer, 1000);
+    window.addEventListener("focus", refreshBackgroundTimer);
+    document.addEventListener("visibilitychange", function () {
+      if (!document.hidden) refreshBackgroundTimer();
+    });
+  } else {
+    if (timer.isRunning) {
+      if (getRemainingSeconds() === 0) finishTimer();
+      else startTicker();
+    }
+    render();
   }
-  render();
 })();

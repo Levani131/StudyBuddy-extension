@@ -33,6 +33,23 @@
           </label>
         </div>
 
+        <section id="legacy-migration" class="legacy-migration" aria-labelledby="migration-heading" hidden>
+          <h3 id="migration-heading">Move data from the previous StudyBuddy page</h3>
+          <p>
+            Run <code>legacy-export.html</code> from the same browser origin that held your previous StudyBuddy data,
+            then import its JSON file here.
+          </p>
+          <form id="migration-form">
+            <label for="migration-file">StudyBuddy backup file</label>
+            <input id="migration-file" type="file" accept="application/json,.json" required />
+            <div class="migration-actions">
+              <button type="submit" class="button primary">Import backup</button>
+              <button id="migration-skip" type="button" class="button">Continue without import</button>
+            </div>
+            <p id="migration-error" class="error" role="alert"></p>
+          </form>
+        </section>
+
         <p id="timer-subject" class="timer-subject">Ready when you are</p>
         <p id="timer-display" class="timer-display" role="timer" aria-live="off">60:00</p>
         <p id="timer-status" class="timer-status" role="status">Set your subject and start a focus session.</p>
@@ -87,9 +104,11 @@
           <span id="distraction-count" class="count"></span>
         </div>
         <p class="distraction-description">
-          Add sites you want to avoid during study time. This list is a reminder only;
-          StudyBuddy can't block websites in other tabs or apps.
+          Domains and their subdomains are blocked only while focus is running in the StudyBuddy
+          extension. Pauses, breaks, and stopped timers release the rules.
         </p>
+        <p id="blocking-status" class="blocking-status" role="status" aria-live="polite"></p>
+        <p id="blocking-error" class="error blocking-error" role="alert"></p>
         <div class="distraction-presets" aria-label="Suggested sites">
           <button type="button" class="button preset-button" data-domain="youtube.com">+ YouTube</button>
           <button type="button" class="button preset-button" data-domain="steampowered.com">+ Steam</button>
@@ -136,6 +155,14 @@
         </p>
       </section>
 
+      <section id="completed-section" class="completed-panel" aria-label="Completed priorities" hidden>
+        <div class="section-heading">
+          <h2>Completed</h2>
+          <span id="completed-count" class="count"></span>
+        </div>
+        <ul id="completed-list" class="task-list" aria-live="polite"></ul>
+      </section>
+
       <div class="actions">
         <button id="complete-button" type="button" class="button success">
           Mark complete
@@ -146,6 +173,8 @@
       </div>
     </main>
 
+    <script src="timer-config.js"></script>
+    <script src="domain-utils.js"></script>
     <script src="app.js"></script>
   </body>
 </html>

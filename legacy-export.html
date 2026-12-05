@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>StudyBuddy data backup</title>
+    <style>
+      body { max-width: 640px; margin: 40px auto; padding: 0 20px; font: 16px/1.5 sans-serif; }
+      button { min-height: 42px; padding: 8px 14px; font: inherit; }
+      #status { min-height: 24px; }
+    </style>
+  </head>
+  <body>
+    <h1>Export previous StudyBuddy data</h1>
+    <p>
+      Open this page using the same scheme, host, and port as the previous StudyBuddy page.
+      The backup stays on this device and includes tasks, timer state, progress, and distractions.
+    </p>
+    <button id="export" type="button">Download local backup</button>
+    <p id="status" role="status"></p>
+    <script src="legacy-export.js"></script>
+  </body>
+</html>

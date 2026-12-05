@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "StudyBuddy",
+  "version": "1.0.0",
+  "description": "A local study planner with a persistent focus timer and focus-only site blocking.",
+  "minimum_chrome_version": "111",
+  "permissions": ["alarms", "storage", "declarativeNetRequest"],
+  "background": {
+    "service_worker": "service-worker.js"
+  },
+  "action": {
+    "default_popup": "index.html"
+  }
+}
